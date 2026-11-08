@@ -5,16 +5,141 @@ let processor;
 let isRecording = false;
 let isLoaded = false;
 let isFileModelsLoaded = false;
-let startStopBtn;
-let loadBtn;
-let loadFileModelsBtn;
+let recordBtn;
+let stopBtn;
+let recStatus;
+let recElapsed;
+let recProgressBar;
+let recProgressFill;
+let recProgressText;
+let waveformCanvas;
+let waveformCtx;
+
+let waveformAnimId;
+let recordingStartTime = null;
+let recordingTimerInterval = null;
+let recordingElapsedOffset = 0; // accumulated seconds from previous segments
+let analyserNode = null;
 let animationId;
-let sensitivitySlider;
-let sensitivityValue;
 let detectionList;
 let dogLogBody;
 let totalRecordingsDisplay;
+let logStartTimeDisplay;
+let logEndTimeDisplay;
+let logSessionStartDate = null;  // Date object: when user first started recording or file start time
+let logSessionEndDate = null;    // Date object: time of last logged detection
 let sensitivity = 0.3;
+
+// Default secondary confirmation classes for ambiguous sounds (the 8 specific dog sounds)
+const DEFAULT_CONFIRMATION_CLASSES = [69, 70, 71, 72, 73, 74, 75, 117];
+
+// Default sound categories evaluated
+const DEFAULT_CATEGORIES = [
+    { index: 69, name: 'Dog', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 70, name: 'Bark', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 71, name: 'Yip', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 72, name: 'Howl', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 73, name: 'Bow-wow', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 74, name: 'Growling', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 75, name: 'Whimper', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 117, name: 'Canidae', default: 0.3, requiresConfirmation: false, confirmationClasses: [] },
+    { index: 67, name: 'Animal', default: 0.3, requiresConfirmation: true, confirmationClasses: [...DEFAULT_CONFIRMATION_CLASSES] },
+    { index: 68, name: 'Domestic animals', default: 0.3, requiresConfirmation: true, confirmationClasses: [...DEFAULT_CONFIRMATION_CLASSES] },
+];
+
+let activeCategories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+let categorySensitivity = {};
+activeCategories.forEach(cat => { categorySensitivity[cat.index] = cat.default; });
+let customCategories = []; // For backward compatibility
+const DOG_CATEGORIES = DEFAULT_CATEGORIES;
+
+// All 521 YAMNet class names
+const ALL_YAMNET_CLASSES = [
+    "Speech","Child speech, kid speaking","Conversation","Narration, monologue","Babbling",
+    "Speech synthesizer","Shout","Bellow","Whoop","Yell","Children shouting","Screaming",
+    "Whispering","Laughter","Baby laughter","Giggle","Snicker","Belly laugh","Chuckle, chortle",
+    "Crying, sobbing","Baby cry, infant cry","Whimper","Wail, moan","Sigh","Singing","Choir",
+    "Yodeling","Chant","Mantra","Child singing","Synthetic singing","Rapping","Humming","Groan",
+    "Grunt","Whistling","Breathing","Wheeze","Snoring","Gasp","Pant","Snort","Cough",
+    "Throat clearing","Sneeze","Sniff","Run","Shuffle","Walk, footsteps","Chewing, mastication",
+    "Biting","Gargling","Stomach rumble","Burping, eructation","Hiccup","Fart","Hands",
+    "Finger snapping","Clapping","Heart sounds, heartbeat","Heart murmur","Cheering","Applause",
+    "Chatter","Crowd","Hubbub, speech noise, speech babble","Children playing","Animal",
+    "Domestic animals, pets","Dog","Bark","Yip","Howl","Bow-wow","Growling","Whimper (dog)",
+    "Cat","Purr","Meow","Hiss","Caterwaul","Livestock, farm animals, working animals","Horse",
+    "Clip-clop","Neigh, whinny","Cattle, bovinae","Moo","Cowbell","Pig","Oink","Goat","Bleat",
+    "Sheep","Fowl","Chicken, rooster","Cluck","Crowing, cock-a-doodle-doo","Turkey","Gobble",
+    "Duck","Quack","Goose","Honk","Wild animals","Roaring cats (lions, tigers)","Roar","Bird",
+    "Bird vocalization, bird call, bird song","Chirp, tweet","Squawk","Pigeon, dove","Coo","Crow",
+    "Caw","Owl","Hoot","Bird flight, flapping wings","Canidae, dogs, wolves","Rodents, rats, mice",
+    "Mouse","Patter","Insect","Cricket","Mosquito","Fly, housefly","Buzz","Bee, wasp, etc.",
+    "Frog","Croak","Snake","Rattle","Whale vocalization","Music","Musical instrument",
+    "Plucked string instrument","Guitar","Electric guitar","Bass guitar","Acoustic guitar",
+    "Steel guitar, slide guitar","Tapping (guitar technique)","Strum","Banjo","Sitar","Mandolin",
+    "Zither","Ukulele","Keyboard (musical)","Piano","Electric piano","Organ","Electronic organ",
+    "Hammond organ","Synthesizer","Sampler","Harpsichord","Percussion","Drum kit","Drum machine",
+    "Drum","Snare drum","Rimshot","Drum roll","Bass drum","Timpani","Tabla","Cymbal","Hi-hat",
+    "Wood block","Tambourine","Rattle (instrument)","Maraca","Gong","Tubular bells",
+    "Mallet percussion","Marimba, xylophone","Glockenspiel","Vibraphone","Steelpan","Orchestra",
+    "Brass instrument","French horn","Trumpet","Trombone","Bowed string instrument",
+    "String section","Violin, fiddle","Pizzicato","Cello","Double bass",
+    "Wind instrument, woodwind instrument","Flute","Saxophone","Clarinet","Harp","Bell",
+    "Church bell","Jingle bell","Bicycle bell","Tuning fork","Chime","Wind chime",
+    "Change ringing (campanology)","Harmonica","Accordion","Bagpipes","Didgeridoo","Shofar",
+    "Theremin","Singing bowl","Scratching (performance technique)","Pop music","Hip hop music",
+    "Beatboxing","Rock music","Heavy metal","Punk rock","Grunge","Progressive rock",
+    "Rock and roll","Psychedelic rock","Rhythm and blues","Soul music","Reggae","Country",
+    "Swing music","Bluegrass","Funk","Folk music","Middle Eastern music","Jazz","Disco",
+    "Classical music","Opera","Electronic music","House music","Techno","Dubstep","Drum and bass",
+    "Electronica","Electronic dance music","Ambient music","Trance music","Music of Latin America",
+    "Salsa music","Flamenco","Blues","Music for children","New-age music","Vocal music","A capella",
+    "Music of Africa","Afrobeat","Christian music","Gospel music","Music of Asia","Carnatic music",
+    "Music of Bollywood","Ska","Traditional music","Independent music","Song","Background music",
+    "Theme music","Jingle (music)","Soundtrack music","Lullaby","Video game music","Christmas music",
+    "Dance music","Wedding music","Happy music","Sad music","Tender music","Exciting music",
+    "Angry music","Scary music","Wind","Rustling leaves","Wind noise (microphone)","Thunderstorm",
+    "Thunder","Water","Rain","Raindrop","Rain on surface","Stream","Waterfall","Ocean",
+    "Waves, surf","Steam","Gurgling","Fire","Crackle","Vehicle","Boat, Water vehicle",
+    "Sailboat, sailing ship","Rowboat, canoe, kayak","Motorboat, speedboat","Ship",
+    "Motor vehicle (road)","Car","Vehicle horn, car horn, honking","Toot","Car alarm",
+    "Power windows, electric windows","Skidding","Tire squeal","Car passing by",
+    "Race car, auto racing","Truck","Air brake","Air horn, truck horn","Reversing beeps",
+    "Ice cream truck, ice cream van","Bus","Emergency vehicle","Police car (siren)",
+    "Ambulance (siren)","Fire engine, fire truck (siren)","Motorcycle",
+    "Traffic noise, roadway noise","Rail transport","Train","Train whistle","Train horn",
+    "Railroad car, train wagon","Train wheels squealing","Subway, metro, underground","Aircraft",
+    "Aircraft engine","Jet engine","Propeller, airscrew","Helicopter",
+    "Fixed-wing aircraft, airplane","Bicycle","Skateboard","Engine",
+    "Light engine (high frequency)","Dental drill, dentist's drill","Lawn mower","Chainsaw",
+    "Medium engine (mid frequency)","Heavy engine (low frequency)","Engine knocking",
+    "Engine starting","Idling","Accelerating, revving, vroom","Door","Doorbell","Ding-dong",
+    "Sliding door","Slam","Knock","Tap","Squeak","Cupboard open or close",
+    "Drawer open or close","Dishes, pots, and pans","Cutlery, silverware","Chopping (food)",
+    "Frying (food)","Microwave oven","Blender","Water tap, faucet",
+    "Sink (filling or washing)","Bathtub (filling or washing)","Hair dryer","Toilet flush",
+    "Toothbrush","Electric toothbrush","Vacuum cleaner","Zipper (clothing)","Keys jangling",
+    "Coin (dropping)","Scissors","Electric shaver, electric razor","Shuffling cards","Typing",
+    "Typewriter","Computer keyboard","Writing","Alarm","Telephone","Telephone bell ringing",
+    "Ringtone","Telephone dialing, DTMF","Dial tone","Busy signal","Alarm clock","Siren",
+    "Civil defense siren","Buzzer","Smoke detector, smoke alarm","Fire alarm","Foghorn","Whistle",
+    "Steam whistle","Mechanisms","Ratchet, pawl","Clock","Tick","Tick-tock","Gears","Pulleys",
+    "Sewing machine","Mechanical fan","Air conditioning","Cash register","Printer","Camera",
+    "Single-lens reflex camera","Tools","Hammer","Jackhammer","Sawing","Filing (rasp)","Sanding",
+    "Power tool","Drill","Explosion","Gunshot, gunfire","Machine gun","Fusillade","Artillery fire",
+    "Cap gun","Fireworks","Firecracker","Burst, pop","Eruption","Boom","Wood","Chop","Splinter",
+    "Crack","Glass","Chink, clink","Shatter","Liquid","Splash, splatter","Slosh","Squish","Drip",
+    "Pour","Trickle, dribble","Gush","Fill (with liquid)","Spray","Pump (liquid)","Stir",
+    "Boiling","Sonar","Arrow","Whoosh, swoosh, swish","Thump, thud","Thunk","Electronic tuner",
+    "Effects unit","Chorus effect","Basketball bounce","Bang","Slap, smack","Whack, thwack",
+    "Smash, crash","Breaking","Bouncing","Whip","Flap","Scratch","Scrape","Rub","Roll","Crushing",
+    "Crumpling, crinkling","Tearing","Beep, bleep","Ping","Ding","Clang","Squeal","Creak",
+    "Rustle","Whir","Clatter","Sizzle","Clicking","Clickety-clack","Rumble","Plop",
+    "Jingle, tinkle","Hum","Zing","Boing","Crunch","Silence","Sine wave","Harmonic","Chirp tone",
+    "Sound effect","Pulse","Inside, small room","Inside, large room or hall","Inside, public space",
+    "Outside, urban or manmade","Outside, rural or natural","Reverberation","Echo","Noise",
+    "Environmental noise","Static","Mains hum","Distortion","Sidetone","Cacophony","White noise",
+    "Pink noise","Throbbing","Vibration","Television","Radio","Field recording"
+];
 let lastDetectionTime = 0;
 let lastLoggedDetectionTime = 0;
 let mediaStream = null;
@@ -30,15 +155,19 @@ let wakeAudioSource = null;
 let wakeLock = null;
 let totalRecordings = 0;
 let fileInput;
-let fileInfo;
+let fileListEl;
 let processFileBtn;
 let fileProgress;
 let fileProgressFill;
 let progressText;
 let dropZone;
 let cancelProcessBtn;
-let selectedFile = null;
+let fileStartTimeInput;
+let clearStartTimeBtn;
+let userModifiedStartTime = false;
+let selectedFiles = [];
 let isProcessingFile = false;
+let isMicLoading = false;
 let fileCurrentTime = 0; // Current time position in seconds during file processing
 let currentPlayingButton = null; // Track currently playing audio button
 const WINDOW_SIZE = 15360; // 0.96s at 16kHz
@@ -52,40 +181,68 @@ let windowPosition = 0; // Track position in the window
 let predictionBuffer = []; // Buffer to hold predictions over 0.96s period
 let predictionCount = 0; // Counter for predictions in current period
 
-function updateProgressBar(percentage) {
-    const progressFill = loadBtn.querySelector('.progress-fill');
+function updateProgressBar(btn, percentage) {
+    const progressFill = btn.querySelector('.progress-fill');
     if (progressFill) {
         progressFill.style.width = percentage + '%';
     }
 }
 
+function formatLocalDateTime(date = new Date()) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const year = date.getFullYear();
+    const month = pad(date.getMonth() + 1);
+    const day = pad(date.getDate());
+    const hours = pad(date.getHours());
+    const minutes = pad(date.getMinutes());
+    const seconds = pad(date.getSeconds());
+    return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
+}
+
 async function init() {
-    startStopBtn = document.getElementById('startStopBtn');
-    loadBtn = document.getElementById('loadBtn');
-    loadFileModelsBtn = document.getElementById('loadFileModelsBtn');
-    sensitivitySlider = document.getElementById('sensitivity');
-    sensitivityValue = document.getElementById('sensitivityValue');
+    recordBtn = document.getElementById('recordBtn');
+    stopBtn = document.getElementById('stopBtn');
+    recStatus = document.getElementById('recStatus');
+
+    recElapsed = document.getElementById('recElapsed');
+    recProgressBar = document.getElementById('recProgressBar');
+    recProgressFill = document.getElementById('recProgressFill');
+    recProgressText = document.getElementById('recProgressText');
+    waveformCanvas = document.getElementById('waveformCanvas');
+    waveformCtx = waveformCanvas.getContext('2d');
+
     detectionList = document.getElementById('detectionList');
     dogLogBody = document.getElementById('dogLogBody');
     totalRecordingsDisplay = document.getElementById('totalRecordings');
+    logStartTimeDisplay = document.getElementById('logStartTime');
+    logEndTimeDisplay = document.getElementById('logEndTime');
     saveAsHtmlBtn = document.getElementById('saveAsHtmlBtn');
     saveAsCsvBtn = document.getElementById('saveAsCsvBtn');
     shareBtn = document.getElementById('shareBtn');
     shareAppBtn = document.getElementById('shareAppBtn');
     micHelpText = document.getElementById('micHelpText');
     fileInput = document.getElementById('fileInput');
-    fileInfo = document.getElementById('fileInfo');
+    fileListEl = document.getElementById('fileList');
     processFileBtn = document.getElementById('processFileBtn');
     fileProgress = document.getElementById('fileProgress');
     fileProgressFill = document.getElementById('fileProgressFill');
     progressText = document.getElementById('progressText');
     dropZone = document.getElementById('dropZone');
     cancelProcessBtn = document.getElementById('cancelProcessBtn');
+    fileStartTimeInput = document.getElementById('fileStartTime');
+    clearStartTimeBtn = document.getElementById('clearStartTime');
 
-    loadBtn.addEventListener('click', loadModels);
-    loadFileModelsBtn.addEventListener('click', loadFileModels);
-    startStopBtn.addEventListener('click', toggleRecording);
-    sensitivitySlider.addEventListener('input', updateSensitivity);
+    recordBtn.addEventListener('click', toggleRecording);
+    stopBtn.addEventListener('click', () => { if (isRecording) stopRecording(); });
+    document.getElementById('resetBtn').addEventListener('click', resetAll);
+
+    // Sensitivity settings modal
+    initSensitivityModal();
+
+    // Size waveform canvas
+    resizeWaveformCanvas();
+    window.addEventListener('resize', resizeWaveformCanvas);
+    drawIdleWaveform();
     saveAsHtmlBtn.addEventListener('click', saveAsHtml);
     saveAsCsvBtn.addEventListener('click', saveAsCsv);
     shareBtn.addEventListener('click', handleShareClick);
@@ -93,6 +250,36 @@ async function init() {
     fileInput.addEventListener('change', handleFileSelect);
     processFileBtn.addEventListener('click', processFile);
     cancelProcessBtn.addEventListener('click', cancelProcessing);
+    if (fileStartTimeInput && !fileStartTimeInput.value) {
+        fileStartTimeInput.value = formatLocalDateTime();
+    }
+    if (fileStartTimeInput) {
+        fileStartTimeInput.addEventListener('input', () => { userModifiedStartTime = true; });
+        fileStartTimeInput.addEventListener('change', () => { userModifiedStartTime = true; });
+    }
+    clearStartTimeBtn.addEventListener('click', () => {
+        fileStartTimeInput.value = '';
+        userModifiedStartTime = true;
+    });
+
+    // Upload modal toggle
+    const uploadToggleBtn = document.getElementById('uploadToggleBtn');
+    const uploadModal = document.getElementById('uploadModal');
+    const uploadPanelClose = document.getElementById('uploadPanelClose');
+    uploadToggleBtn.addEventListener('click', () => {
+        if (!userModifiedStartTime && fileStartTimeInput) {
+            fileStartTimeInput.value = formatLocalDateTime();
+        }
+        uploadModal.style.display = 'flex';
+    });
+    uploadPanelClose.addEventListener('click', () => {
+        uploadModal.style.display = 'none';
+    });
+    uploadModal.addEventListener('click', (e) => {
+        if (e.target === uploadModal && !isProcessingFile) {
+            uploadModal.style.display = 'none';
+        }
+    });
 
     // Drag and drop functionality
     dropZone.addEventListener('dragover', handleDragOver);
@@ -110,62 +297,41 @@ async function init() {
 
     // Initialize modal event listeners
     initModalListeners();
-
-    // If models are already loaded (from a previous session or shared loading), update button states
-    if (isLoaded) {
-        loadBtn.querySelector('.button-text').textContent = 'Loaded ✓';
-        loadBtn.disabled = true;
-        startStopBtn.disabled = false;
-        isFileModelsLoaded = true;
-    }
-    if (isFileModelsLoaded) {
-        loadFileModelsBtn.querySelector('.button-text').textContent = 'Models Loaded ✓';
-        loadFileModelsBtn.disabled = true;
-        if (selectedFile) {
-            processFileBtn.disabled = false;
-            processFileBtn.textContent = 'Start Processing';
-        }
-    }
 }
 
-async function loadModels() {
+async function loadModelsAndMic() {
     try {
-        loadBtn.disabled = true;
-        loadBtn.classList.add('loading');
-        loadBtn.querySelector('.button-text').textContent = 'Initializing...';
+        isMicLoading = true;
+        recordBtn.disabled = true;
+        recStatus.textContent = 'Initializing...';
+        recStatus.className = 'rec-status loading';
+        recProgressBar.style.display = 'flex';
         micHelpText.style.display = 'none';
-        updateProgressBar(10);
+        updateRecProgress(10, 'Initializing...');
 
         log('Initializing...');
 
-        // Set WASM backend explicitly for consistent performance across devices
         await tf.setBackend('wasm');
         await tf.ready();
         log('WASM backend ready');
-        loadBtn.querySelector('.button-text').textContent = 'Setting up TensorFlow...';
-        micHelpText.style.display = 'none';
-        updateProgressBar(25);
+        updateRecProgress(25, 'Setting up TensorFlow...');
 
-        loadBtn.querySelector('.button-text').textContent = 'Loading YAMNet model...';
-        micHelpText.style.display = 'none';
-        updateProgressBar(40);
-        model = await yamnet.load('./model/', {
-            requestInit: {
-                cache: 'no-cache'
-            }
-        });
-        log('YAMNet model loaded');
-        updateProgressBar(60);
+        if (!model) {
+            updateRecProgress(40, 'Loading YAMNet model...');
+            model = await yamnet.load('./model/', {
+                requestInit: { cache: 'no-cache' }
+            });
+            log('YAMNet model loaded');
+        }
+        updateRecProgress(60, 'Model loaded');
 
-        // Request microphone access with simplified constraints
-        loadBtn.querySelector('.button-text').textContent = 'Requesting microphone access...';
+        updateRecProgress(70, 'Requesting microphone access...');
         micHelpText.style.display = 'block';
-        updateProgressBar(70);
         const constraints = {
             audio: {
                 echoCancellation: false,
                 noiseSuppression: false,
-                autoGainControl: true,  // Enable AGC to boost low mobile audio
+                autoGainControl: true,
                 channelCount: 1,
                 sampleRate: { ideal: 16000 }
             }
@@ -173,89 +339,61 @@ async function loadModels() {
 
         mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
         log('Microphone ready');
-        loadBtn.querySelector('.button-text').textContent = 'Setting up audio processing...';
         micHelpText.style.display = 'none';
-        updateProgressBar(80);
+        updateRecProgress(80, 'Setting up audio processing...');
 
-        // Create AudioContext
         audioContext = new (window.AudioContext || window.webkitAudioContext)();
         window.audioContextInstance = audioContext;
 
-        // Create microphone source
         microphone = audioContext.createMediaStreamSource(mediaStream);
 
+        // Create analyser for waveform visualization
+        analyserNode = audioContext.createAnalyser();
+        analyserNode.fftSize = 2048;
+        microphone.connect(analyserNode);
 
-        // Create AudioWorklet processor
         await audioContext.audioWorklet.addModule('audio-processor.js');
         processor = new AudioWorkletNode(audioContext, 'audio-processor');
         microphone.connect(processor);
         processor.connect(audioContext.destination);
 
-        // Setup audio processing handler
         let audioBuffer = [];
         processor.port.onmessage = (event) => {
             if (event.data.type === 'audioData' && isRecording) {
                 audioBuffer.push(...event.data.data);
 
-                // Process in small chunks to maintain real-time processing
                 const sampleRate = audioContext.sampleRate;
-                const chunkSize = Math.floor(sampleRate * 0.1); // 100ms chunks
+                const chunkSize = Math.floor(sampleRate * 0.1);
 
                 while (audioBuffer.length >= chunkSize) {
                     const chunk = audioBuffer.splice(0, chunkSize);
                     audioTickCount++;
 
-                    // Resample chunk to 16kHz first
                     const resampledChunk = resampleAudio(chunk, sampleRate, 16000);
 
-                    // Add resampled data to save buffer for full bark capture
-                    for (let i = 0; i < resampledChunk.length; i++) {
-                        saveBuffer[saveIndex] = resampledChunk[i];
-                        saveIndex = (saveIndex + 1) % SAVE_BUFFER_SIZE;
-                        if (saveIndex === 0) bufferFilled = true;
-                    }
-
-                    // Add resampled data to window buffer
                     processAudioChunk(resampledChunk, 16000);
                 }
             }
         };
 
-        loadBtn.querySelector('.button-text').textContent = 'Warming up model...';
-        micHelpText.style.display = 'none';
-        updateProgressBar(90);
-        // Warm up YAMNet inference engine with a test prediction
+        updateRecProgress(90, 'Warming up model...');
         const testBuffer = new Float32Array(16000).fill(0);
         const warmupPredictions = await model.predict(testBuffer);
         warmupPredictions.dispose();
 
-        // Everything loaded successfully
         isLoaded = true;
-        isFileModelsLoaded = true; // Model is now available for file processing too
-        loadBtn.classList.remove('loading');
-        loadBtn.querySelector('.button-text').textContent = 'Loaded ✓';
-        micHelpText.style.display = 'none';
-        loadBtn.disabled = true;
-        startStopBtn.disabled = false;
+        isFileModelsLoaded = true;
+        recordBtn.disabled = false;
 
-        // Enable file processing if a file is selected
-        if (selectedFile) {
-            processFileBtn.disabled = false;
-            processFileBtn.textContent = 'Start Processing';
-        }
-
-        updateProgressBar(100);
-
-        // Keep progress bar visible briefly after completion
-        setTimeout(() => {
-            updateProgressBar(0);
-        }, 2000);
+        updateRecProgress(100, 'Ready');
+        setTimeout(() => { recProgressBar.style.display = 'none'; }, 600);
 
         log('Ready to record');
-        showToast('Models loaded! Ready to record.');
+        isMicLoading = false;
+
+        await startRecording();
 
     } catch (error) {
-        const errorDetails = `Name: ${error.name || 'Unknown'}, Message: ${error.message || error.toString() || 'No message'}, Stack: ${error.stack ? error.stack.split('\n')[0] : 'No stack'}`;
         log(`ERROR: ${error.message}`);
 
         if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
@@ -264,124 +402,89 @@ async function loadModels() {
             showToast(`Error: ${error.message || error.toString()}`);
         }
 
-        loadBtn.disabled = false;
-        loadBtn.classList.remove('loading');
-        loadBtn.querySelector('.button-text').textContent = 'Load Models & Setup Mic';
+        recordBtn.disabled = false;
+        recStatus.textContent = 'Ready';
+        recStatus.className = 'rec-status';
+        recProgressBar.style.display = 'none';
         micHelpText.style.display = 'none';
-        updateProgressBar(0);
-
-        // Reset progress bar on error
-        setTimeout(() => {
-            updateProgressBar(0);
-        }, 100);
+        isMicLoading = false;
     }
 }
 
-async function loadFileModels() {
-    try {
-        loadFileModelsBtn.disabled = true;
-        loadFileModelsBtn.classList.add('loading');
-        loadFileModelsBtn.querySelector('.button-text').textContent = 'Initializing...';
-        updateProgressBar(10);
+function updateRecProgress(pct, text) {
+    recProgressFill.style.width = pct + '%';
+    recProgressText.textContent = text;
+}
 
-        log('Initializing file models...');
+async function ensureFileModelsLoaded() {
+    if (isFileModelsLoaded) return;
 
-        // Set WASM backend explicitly for consistent performance across devices
-        await tf.setBackend('wasm');
-        await tf.ready();
-        log('WASM backend ready for files');
-        loadFileModelsBtn.querySelector('.button-text').textContent = 'Setting up TensorFlow...';
-        updateProgressBar(25);
+    const btn = processFileBtn;
+    btn.disabled = true;
+    btn.classList.add('loading');
+    btn.querySelector('.button-text').textContent = 'Initializing...';
+    updateProgressBar(btn, 10);
 
-        // Check if model is already loaded from main mic setup
-        if (!model) {
-            loadFileModelsBtn.querySelector('.button-text').textContent = 'Loading YAMNet model...';
-            updateProgressBar(40);
-            model = await yamnet.load('./model/', {
-                requestInit: {
-                    cache: 'no-cache'
-                }
-            });
-            log('YAMNet model loaded for files');
-            updateProgressBar(60);
-        } else {
-            log('YAMNet model already loaded, skipping...');
-            updateProgressBar(60);
-        }
+    log('Initializing file models...');
 
-        loadFileModelsBtn.querySelector('.button-text').textContent = 'Warming up model...';
-        updateProgressBar(80);
-        // Warm up YAMNet inference engine with a test prediction
-        const testBuffer = new Float32Array(16000).fill(0);
-        const warmupPredictions = await model.predict(testBuffer);
-        warmupPredictions.dispose();
+    await tf.setBackend('wasm');
+    await tf.ready();
+    log('WASM backend ready for files');
+    btn.querySelector('.button-text').textContent = 'Setting up TensorFlow...';
+    updateProgressBar(btn, 25);
 
-        // Everything loaded successfully
-        isFileModelsLoaded = true;
-        loadFileModelsBtn.classList.remove('loading');
-        loadFileModelsBtn.querySelector('.button-text').textContent = 'Models Loaded ✓';
-        loadFileModelsBtn.disabled = true;
-
-        // Enable file processing if a file is selected
-        if (selectedFile) {
-            processFileBtn.disabled = false;
-            processFileBtn.textContent = 'Start Processing';
-        }
-
-        updateProgressBar(100);
-
-        // Keep progress bar visible briefly after completion
-        setTimeout(() => {
-            updateProgressBar(0);
-        }, 2000);
-
-        log('File models ready');
-        showToast('File models loaded! Ready to process files.');
-
-    } catch (error) {
-        const errorDetails = `Name: ${error.name || 'Unknown'}, Message: ${error.message || error.toString() || 'No message'}, Stack: ${error.stack ? error.stack.split('\n')[0] : 'No stack'}`;
-        log(`ERROR loading file models: ${error.message}`);
-
-        showToast(`Error loading models: ${error.message || error.toString()}`);
-
-        loadFileModelsBtn.disabled = false;
-        loadFileModelsBtn.classList.remove('loading');
-        loadFileModelsBtn.querySelector('.button-text').textContent = 'Load Models';
-        updateProgressBar(0);
-
-        // Reset progress bar on error
-        setTimeout(() => {
-            updateProgressBar(0);
-        }, 100);
+    if (!model) {
+        btn.querySelector('.button-text').textContent = 'Loading YAMNet model...';
+        updateProgressBar(btn, 40);
+        model = await yamnet.load('./model/', {
+            requestInit: {
+                cache: 'no-cache'
+            }
+        });
+        log('YAMNet model loaded for files');
     }
+    updateProgressBar(btn, 60);
+
+    btn.querySelector('.button-text').textContent = 'Warming up model...';
+    updateProgressBar(btn, 80);
+    const testBuffer = new Float32Array(16000).fill(0);
+    const warmupPredictions = await model.predict(testBuffer);
+    warmupPredictions.dispose();
+
+    isFileModelsLoaded = true;
+    btn.classList.remove('loading');
+    updateProgressBar(btn, 100);
+    setTimeout(() => { updateProgressBar(btn, 0); }, 500);
+
+    log('File models ready');
 }
 
 async function toggleRecording() {
+    if (isMicLoading) return;
     if (isRecording) {
         stopRecording();
+    } else if (!isLoaded) {
+        // First time - load models and setup mic, then start recording
+        await loadModelsAndMic();
+    } else if (recordingElapsedOffset > 0) {
+        // Resume from pause
+        resumeRecording();
     } else {
         await startRecording();
     }
 }
 
 async function startRecording() {
-    if (!isLoaded) {
-        showToast('Please load models first');
-        return;
-    }
-
     try {
         log('Recording started');
 
         // Show UI sections
-        document.getElementById('detection').style.display = 'block';
-        document.getElementById('detectionPlaceholder').style.display = 'none';
+        const dp = document.getElementById('detectionPlaceholder'); if (dp) dp.style.display = 'none';
         document.getElementById('dogLog').style.display = 'block';
 
         // Enable recording
         isRecording = true;
         audioTickCount = 0;
-        // Reset buffers
         windowBuffer = new Float32Array(WINDOW_SIZE);
         saveBuffer = new Float32Array(SAVE_BUFFER_SIZE);
         saveIndex = 0;
@@ -390,27 +493,45 @@ async function startRecording() {
         predictionBuffer = [];
         predictionCount = 0;
 
-        // Disable file processing during live recording
+        // Disable file processing and upload during live recording
         processFileBtn.disabled = true;
-        if (selectedFile) {
-            processFileBtn.textContent = 'Recording in progress';
+        if (selectedFiles.length > 0) {
+            processFileBtn.querySelector('.button-text').textContent = 'Recording in progress';
         }
+        document.getElementById('uploadToggleBtn').disabled = true;
+        document.getElementById('sensitivitySettingsBtn').disabled = true;
 
-        // Request wake lock to prevent device sleep, fallback to silent audio
+        // Request wake lock
         if ('wakeLock' in navigator) {
-            try {
-                wakeLock = await navigator.wakeLock.request('screen');
-            } catch (error) {
-                startWakeAudio();
-            }
+            try { wakeLock = await navigator.wakeLock.request('screen'); }
+            catch (error) { startWakeAudio(); }
         } else {
             startWakeAudio();
         }
 
-        startStopBtn.textContent = 'Stop Recording';
-        startStopBtn.classList.add('stop-btn');
+        // Update recorder UI
+        recordBtn.classList.add('active');
+        stopBtn.disabled = false;
+        document.getElementById('resetBtn').disabled = false;
+        recStatus.textContent = 'Recording';
+        recStatus.className = 'rec-status recording';
+        recElapsed.className = 'rec-elapsed active';
 
-        // Already logged above
+
+        // Set session start time if this is the first recording
+        if (!logSessionStartDate) {
+            logSessionStartDate = new Date();
+            updateLogSessionTimes();
+        }
+
+        // Start timer (fresh start, reset offset)
+        recordingElapsedOffset = 0;
+        recordingStartTime = Date.now();
+        recordingTimerInterval = setInterval(updateRecordingTimer, 1000);
+        updateRecordingTimer();
+
+        // Start waveform
+        startWaveformAnimation();
 
     } catch (error) {
         log(`Recording error: ${error.message}`);
@@ -418,8 +539,44 @@ async function startRecording() {
     }
 }
 
+function resumeRecording() {
+    log('Recording resumed');
+
+    isRecording = true;
+
+    // Disable file processing and upload during live recording
+    processFileBtn.disabled = true;
+    if (selectedFiles.length > 0) {
+        processFileBtn.querySelector('.button-text').textContent = 'Recording in progress';
+    }
+    document.getElementById('uploadToggleBtn').disabled = true;
+    document.getElementById('sensitivitySettingsBtn').disabled = true;
+
+    // Update recorder UI
+    recordBtn.classList.add('active');
+    stopBtn.disabled = false;
+    recStatus.textContent = 'Recording';
+    recStatus.className = 'rec-status recording';
+    recElapsed.className = 'rec-elapsed active';
+
+    // Resume timer from accumulated offset
+    recordingStartTime = Date.now();
+    recordingTimerInterval = setInterval(updateRecordingTimer, 1000);
+    updateRecordingTimer();
+
+    // Resume waveform
+    startWaveformAnimation();
+
+    // Re-acquire wake lock
+    if ('wakeLock' in navigator) {
+        navigator.wakeLock.request('screen').then(wl => { wakeLock = wl; }).catch(() => { startWakeAudio(); });
+    } else {
+        startWakeAudio();
+    }
+}
+
 function stopRecording() {
-    log('Recording stopped');
+    log('Recording paused');
 
     if (animationId) {
         cancelAnimationFrame(animationId);
@@ -427,31 +584,120 @@ function stopRecording() {
     }
 
     isRecording = false;
-    startStopBtn.classList.remove('stop-btn');
-    startStopBtn.textContent = 'Start Recording';
+
+    // Save accumulated elapsed time
+    if (recordingStartTime) {
+        recordingElapsedOffset += (Date.now() - recordingStartTime) / 1000;
+        recordingStartTime = null;
+    }
+
+    // Update recorder UI
+    recordBtn.classList.remove('active');
+    stopBtn.disabled = true;
+    recStatus.textContent = 'Paused - press record to resume';
+    recStatus.className = 'rec-status';
+    recElapsed.className = 'rec-elapsed';
+
+    // Stop timer
+    if (recordingTimerInterval) {
+        clearInterval(recordingTimerInterval);
+        recordingTimerInterval = null;
+    }
+
+    // Stop waveform
+    stopWaveformAnimation();
 
     // Keep sections visible
-    document.getElementById('detectionPlaceholder').style.display = 'block';
+    const dp2 = document.getElementById('detectionPlaceholder'); if (dp2) dp2.style.display = 'block';
 
     // Release wake lock or stop silent audio loop
     if (wakeLock) {
-        try {
-            wakeLock.release();
-            wakeLock = null;
-        } catch (error) {
-            // Ignore release errors
-        }
+        try { wakeLock.release(); wakeLock = null; }
+        catch (error) { /* ignore */ }
     } else {
         stopWakeAudio();
     }
 
-    // Re-enable file processing if models are loaded and file is selected
-    if (isLoaded && selectedFile) {
+    // Re-enable file processing if files are selected
+    if (selectedFiles.length > 0) {
         processFileBtn.disabled = false;
-        processFileBtn.textContent = 'Start Processing';
+        processFileBtn.querySelector('.button-text').textContent = 'Start Processing';
     }
 
+    // Re-enable upload and settings buttons
+    document.getElementById('uploadToggleBtn').disabled = false;
+    document.getElementById('sensitivitySettingsBtn').disabled = false;
+
     // Already logged above
+}
+
+function resetAll() {
+    // Stop recording first if active
+    if (isRecording) stopRecording();
+
+    // Reset waveform canvas to idle state
+    drawIdleWaveform();
+
+    // Reset detection list to placeholder
+    updateDetectionList([]);
+
+    // Clear dog log table and re-add placeholder
+    dogLogBody.innerHTML = '';
+    totalRecordings = 0;
+    updateTotalRecordings();
+    addPlaceholderEntries();
+
+    // Reset timer display
+    recordingElapsedOffset = 0;
+    recordingStartTime = null;
+    recElapsed.textContent = '00:00:00';
+
+    recStatus.textContent = 'Ready - press record to start';
+    recStatus.className = 'rec-status';
+
+    // Reset detection timing
+    lastDetectionTime = 0;
+    lastLoggedDetectionTime = 0;
+
+    // Reset session start/end times
+    logSessionStartDate = null;
+    logSessionEndDate = null;
+    updateLogSessionTimes();
+
+    // Reset share state
+    hasShared = false;
+    lastShareUrl = '';
+
+    // Reset file start time
+    userModifiedStartTime = false;
+    if (fileStartTimeInput) {
+        fileStartTimeInput.value = formatLocalDateTime();
+    }
+
+    // Release microphone and audio context to remove browser recording indicator
+    if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+    }
+    if (processor) {
+        processor.disconnect();
+        processor = null;
+    }
+    if (microphone) {
+        microphone.disconnect();
+        microphone = null;
+    }
+    if (audioContext) {
+        audioContext.close();
+        audioContext = null;
+        window.audioContextInstance = null;
+    }
+    isLoaded = false;
+
+    // Disable reset button (nothing to reset)
+    document.getElementById('resetBtn').disabled = true;
+
+    log('Reset complete');
 }
 
 function processAudioChunk(audioData, sampleRate) {
@@ -552,43 +798,63 @@ async function processYamnetWindow(yamnetInput) {
                 .join(', ');
             log(`YAMNet: ${allPredictions}`);
 
-            // Check for dog sounds using combined scores (classes: Animal=67, Domestic animals=68, Dog=69, Bark=70, Yip=71, Howl=72, Bow-wow=73, Growling=74, Whimper=75, Canidae=117)
-            const dogClasses = [67, 68, 69, 70, 71, 72, 73, 74, 75, 117]; // Animal, Domestic animals, Dog, Bark, Yip, Howl, Bow-wow, Growling, Whimper, Canidae
-            const detectedDogs = dogClasses
-                .filter(classIdx => combinedScores[classIdx] > sensitivity)
-                .map(classIdx => ({
-                    name: model.classNames[classIdx],
-                    score: combinedScores[classIdx]
-                }));
+            // Helper to get class name
+            const getClassName = (idx) => {
+                if (model && model.classNames && model.classNames[idx]) return model.classNames[idx];
+                return ALL_YAMNET_CLASSES[idx] || `Class ${idx}`;
+            };
 
-            // Check for specific dog sounds (excluding general Animal and Domestic animals classes)
-            const specificDogClasses = [69, 70, 71, 72, 73, 74, 75, 117]; // Dog, Bark, Yip, Howl, Bow-wow, Growling, Whimper, Canidae
-            const hasSpecificDogSound = specificDogClasses.some(classIdx => combinedScores[classIdx] > 0.01); // >1%
+            // Evaluate detection across active categories
+            const qualifyingDetections = [];
+            for (const cat of activeCategories) {
+                const score = combinedScores[cat.index] || 0;
+                const threshold = getSensitivity(cat.index);
+                if (score > threshold) {
+                    if (cat.requiresConfirmation && cat.confirmationClasses && cat.confirmationClasses.length > 0) {
+                        const minConfScore = cat.confirmationThreshold !== undefined ? cat.confirmationThreshold : 0.01;
+                        const hasConfirmation = cat.confirmationClasses.some(confIdx => (combinedScores[confIdx] || 0) > minConfScore);
+                        if (hasConfirmation) {
+                            qualifyingDetections.push({ cat, score, name: getClassName(cat.index) });
+                        }
+                    } else {
+                        // Direct trigger
+                        qualifyingDetections.push({ cat, score, name: getClassName(cat.index) });
+                    }
+                }
+            }
 
-            // Check for general animal classes above sensitivity threshold
-            const hasGeneralAnimalClass = (combinedScores[67] > sensitivity) || (combinedScores[68] > sensitivity); // Animal or Domestic animals
-
-            // Check for dog detection: must have specific dog sound >1% AND (specific dog class above threshold OR general animal class above threshold)
-            const shouldDetectDog = hasSpecificDogSound && (detectedDogs.length > 0 || hasGeneralAnimalClass);
+            const shouldDetectDog = qualifyingDetections.length > 0;
 
             if (shouldDetectDog) {
                 const currentTime = isProcessingFile ? fileCurrentTime : (Date.now() / 1000); // Use file time or real time
                 const timeSinceLastLog = currentTime - lastLoggedDetectionTime;
+                const COOLDOWN_SECONDS = 4.0;
 
-                // Get all dog-related classes above 1% threshold for logging
-                const allDogClasses = [67, 68, 69, 70, 71, 72, 73, 74, 75, 117]; // Animal, Domestic animals, Dog, Bark, Yip, Howl, Bow-wow, Growling, Whimper, Canidae
-                let relevantClasses = allDogClasses
-                    .filter(classIdx => combinedScores[classIdx] > 0.01) // Show classes above 1% threshold
+                // Collect all monitored classes above 1% threshold for display in log
+                const monitoredIndices = new Set();
+                activeCategories.forEach(c => {
+                    monitoredIndices.add(c.index);
+                    if (c.confirmationClasses) {
+                        c.confirmationClasses.forEach(idx => monitoredIndices.add(idx));
+                    }
+                });
+
+                let relevantClasses = Array.from(monitoredIndices)
+                    .filter(classIdx => (combinedScores[classIdx] || 0) > 0.01)
                     .map(classIdx => ({
-                        name: model.classNames[classIdx],
-                        score: combinedScores[classIdx]
+                        name: getClassName(classIdx),
+                        score: combinedScores[classIdx] || 0
                     }))
-                    .sort((a, b) => b.score - a.score); // Sort by confidence descending
+                    .sort((a, b) => b.score - a.score);
+
+                if (relevantClasses.length === 0) {
+                    relevantClasses = qualifyingDetections.map(q => ({ name: q.name, score: q.score }));
+                }
 
                 const soundList = relevantClasses.map(item => `${item.name} (${(item.score * 100).toFixed(1)}%)`).join(', ');
 
                 // For file processing, no cooldown - log every detection
-                if (isProcessingFile || timeSinceLastLog >= 4.0) {
+                if (isProcessingFile || timeSinceLastLog >= COOLDOWN_SECONDS) {
                     // Log to console and add to dog log
                     log(`Detection: ${soundList}`);
                     if (!isProcessingFile) {
@@ -623,22 +889,36 @@ async function processYamnetWindow(yamnetInput) {
                     }
 
 
-                    // Create timestamp string
+                    // Create timestamp string and detection date
                     let timestamp;
+                    let detectionDate = null;
                     if (isProcessingFile) {
-                        // Format as MM:SS for file processing
-                        const minutes = Math.floor(fileCurrentTime / 60);
-                        const seconds = Math.floor(fileCurrentTime % 60);
-                        timestamp = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')} (file)`;
+                        const anchorValue = fileStartTimeInput ? fileStartTimeInput.value : '';
+                        if (anchorValue) {
+                            // Anchor time set: compute absolute time = anchor + position in file
+                            const anchorDate = new Date(anchorValue);
+                            detectionDate = new Date(anchorDate.getTime() + fileCurrentTime * 1000);
+                            timestamp = detectionDate.toLocaleTimeString();
+                        } else {
+                            // No anchor: show file position as MM:SS
+                            const minutes = Math.floor(fileCurrentTime / 60);
+                            const seconds = Math.floor(fileCurrentTime % 60);
+                            timestamp = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')} (file)`;
+                        }
                     } else {
                         timestamp = new Date().toLocaleTimeString();
                     }
 
-                    addToDogLog(timestamp, soundList, '', capturedAudio, 16000);
+                    addToDogLog(timestamp, soundList, '', capturedAudio, 16000, detectionDate);
                     lastLoggedDetectionTime = currentTime;
+
+                    // Mark this position on the waveform spectrogram
+                    if (!isProcessingFile && spectroBuffer) {
+                        detectionMarkers.push(spectroWriteHead);
+                    }
                 } else {
                     // Log to console with cooldown message, but don't add to dog log
-                    log(`Detection Within ${cooldownTime} Second Cooldown: ${soundList}`);
+                    log(`Detection Within ${COOLDOWN_SECONDS} Second Cooldown: ${soundList}`);
                 }
             }
 
@@ -654,13 +934,373 @@ async function processYamnetWindow(yamnetInput) {
 }
 
 
-function updateSensitivity() {
-    sensitivity = parseFloat(sensitivitySlider.value);
-    sensitivityValue.textContent = sensitivity.toFixed(1);
+function getSensitivity(classIdx) {
+    return categorySensitivity[classIdx] !== undefined ? categorySensitivity[classIdx] : sensitivity;
+}
+
+// Slider display helpers: slider goes 0.05–1.0 where higher = more sensitive
+// Internally, threshold = 1.05 - sliderValue (so slider right = low threshold = more sensitive)
+const DEFAULT_SLIDER_VALUE = 0.75; // maps to threshold 0.3
+function thresholdToSlider(t) { return Math.round((1.05 - t) * 100) / 100; }
+function sliderToThreshold(s) { return Math.round((1.05 - s) * 100) / 100; }
+function sliderToDisplay(s) { return Math.round(s * 100) + '%'; }
+
+function getActiveCategories() {
+    return activeCategories;
+}
+
+function initSensitivityModal() {
+    const btn = document.getElementById('sensitivitySettingsBtn');
+    const uploadSensitivityBtn = document.getElementById('uploadSensitivityBtn');
+    const modal = document.getElementById('sensitivityModal');
+    const closeBtn = document.getElementById('sensitivityModalClose');
+    const doneBtn = document.getElementById('sensitivityModalDone');
+    const resetAllBtn = document.getElementById('resetAllSensitivity');
+    const slidersContainer = document.getElementById('sensitivitySliders');
+
+    // Build sliders for all active categories
+    function buildSliders() {
+        slidersContainer.innerHTML = '';
+
+        if (activeCategories.length === 0) {
+            const emptyEl = document.createElement('div');
+            emptyEl.style.padding = '24px 12px';
+            emptyEl.style.textAlign = 'center';
+            emptyEl.style.color = '#64748b';
+            emptyEl.innerHTML = '<p style="margin:0 0 14px 0;">No sound categories active.</p>';
+
+            const addRow = document.createElement('div');
+            addRow.className = 'add-category-row';
+            addRow.innerHTML = `
+                <button type="button" class="add-category-btn">
+                    <span class="plus-icon">+</span> Add other categories
+                </button>
+            `;
+            addRow.querySelector('.add-category-btn').addEventListener('click', () => {
+                openCategoryBrowser(buildSliders);
+            });
+            emptyEl.appendChild(addRow);
+            slidersContainer.appendChild(emptyEl);
+            return;
+        }
+
+        activeCategories.forEach((cat, index) => {
+            if (categorySensitivity[cat.index] === undefined) {
+                categorySensitivity[cat.index] = cat.default !== undefined ? cat.default : 0.3;
+            }
+
+            // Small "OR" line break between each category
+            if (index > 0) {
+                const orDivider = document.createElement('div');
+                orDivider.className = 'sensitivity-or-divider';
+                orDivider.innerHTML = '<span>OR</span>';
+                slidersContainer.appendChild(orDivider);
+            }
+
+            const card = document.createElement('div');
+            const isConfChecked = !!cat.requiresConfirmation;
+            card.className = 'sensitivity-card' + (isConfChecked ? ' has-confirmation' : '');
+
+            const sliderVal = thresholdToSlider(categorySensitivity[cat.index]);
+
+            card.innerHTML = `
+                <div class="sensitivity-slider-row">
+                    <div class="slider-label-group">
+                        <span class="slider-label">${cat.name}</span>
+                        <span class="cat-index-badge">#${cat.index}</span>
+                    </div>
+                    <input type="range" min="0.05" max="1.0" step="0.05" value="${sliderVal}" data-cat-index="${cat.index}">
+                    <span class="slider-value">${sliderToDisplay(sliderVal)}</span>
+                    <div class="slider-actions">
+                        <button class="slider-reset-btn" title="Reset sensitivity to default" data-cat-index="${cat.index}">↺</button>
+                        <button class="slider-reset-btn slider-remove-btn" title="Remove category" data-cat-index="${cat.index}">×</button>
+                    </div>
+                </div>
+                <div class="confirmation-section">
+                    <label class="confirmation-toggle-label">
+                        <input type="checkbox" class="confirmation-toggle-checkbox" ${isConfChecked ? 'checked' : ''}>
+                        <span>Require secondary confirmation sound</span>
+                    </label>
+                    <div class="confirmation-body" style="display: ${isConfChecked ? 'block' : 'none'};">
+                        <div class="confirmation-hint">Trigger only if <strong>ANY</strong> of these secondary sounds are also heard (≥ 1%):</div>
+                        <div class="confirmation-chips-wrapper">
+                            <div class="confirmation-chips-list"></div>
+                            <select class="confirmation-add-select" title="Add another confirmation sound">
+                                <option value="">+ Add confirmation sound...</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Slider input handling
+            const slider = card.querySelector('input[type="range"]');
+            const valueDisplay = card.querySelector('.slider-value');
+            slider.addEventListener('input', () => {
+                const val = parseFloat(slider.value);
+                const thresh = sliderToThreshold(val);
+                categorySensitivity[cat.index] = thresh;
+                cat.default = thresh;
+                valueDisplay.textContent = sliderToDisplay(val);
+            });
+
+            // Reset sensitivity button
+            const resetBtn = card.querySelector('.slider-reset-btn');
+            resetBtn.addEventListener('click', () => {
+                const defaultDef = DEFAULT_CATEGORIES.find(d => d.index === cat.index);
+                const defThreshold = defaultDef ? defaultDef.default : 0.3;
+                categorySensitivity[cat.index] = defThreshold;
+                cat.default = defThreshold;
+                const defSlider = thresholdToSlider(defThreshold);
+                slider.value = defSlider;
+                valueDisplay.textContent = sliderToDisplay(defSlider);
+            });
+
+            // Remove button (supported for all categories)
+            const removeBtn = card.querySelector('.slider-remove-btn');
+            removeBtn.addEventListener('click', () => {
+                activeCategories = activeCategories.filter(c => c.index !== cat.index);
+                delete categorySensitivity[cat.index];
+                buildSliders();
+            });
+
+            // Secondary confirmation toggle & chips
+            const confCheckbox = card.querySelector('.confirmation-toggle-checkbox');
+            const confBody = card.querySelector('.confirmation-body');
+            const chipsList = card.querySelector('.confirmation-chips-list');
+            const addSelect = card.querySelector('.confirmation-add-select');
+
+            function renderChips() {
+                chipsList.innerHTML = '';
+                if (!cat.confirmationClasses || cat.confirmationClasses.length === 0) {
+                    const emptyNotice = document.createElement('span');
+                    emptyNotice.className = 'confirmation-empty-notice';
+                    emptyNotice.textContent = 'No secondary sounds selected (acts as direct trigger until sounds are added).';
+                    chipsList.appendChild(emptyNotice);
+                } else {
+                    cat.confirmationClasses.forEach(confIdx => {
+                        const chip = document.createElement('span');
+                        chip.className = 'confirmation-chip';
+                        const soundName = ALL_YAMNET_CLASSES[confIdx] || `Class ${confIdx}`;
+                        chip.innerHTML = `<span>${soundName}</span><button type="button" class="chip-remove-btn" title="Remove sound">×</button>`;
+                        chip.querySelector('.chip-remove-btn').addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            cat.confirmationClasses = cat.confirmationClasses.filter(idx => idx !== confIdx);
+                            renderChips();
+                            populateAddSelect();
+                        });
+                        chipsList.appendChild(chip);
+                    });
+                }
+            }
+
+            function populateAddSelect() {
+                addSelect.innerHTML = '<option value="">+ Add confirmation sound...</option>';
+                const existing = new Set(cat.confirmationClasses || []);
+                existing.add(cat.index); // Do not let sound confirm itself
+
+                // Group 1: Dog & Animal sounds
+                const dogGroup = document.createElement('optgroup');
+                dogGroup.label = 'Dog & Animal Sounds';
+                const dogIndices = [69, 70, 71, 72, 73, 74, 75, 117, 67, 68].filter(idx => !existing.has(idx));
+                dogIndices.forEach(idx => {
+                    const opt = document.createElement('option');
+                    opt.value = idx;
+                    opt.textContent = ALL_YAMNET_CLASSES[idx] || `Class ${idx}`;
+                    dogGroup.appendChild(opt);
+                });
+                if (dogIndices.length > 0) addSelect.appendChild(dogGroup);
+
+                // Group 2: All other sound classes
+                const otherGroup = document.createElement('optgroup');
+                otherGroup.label = 'All Sound Classes';
+                ALL_YAMNET_CLASSES.forEach((name, idx) => {
+                    if (!existing.has(idx) && !dogIndices.includes(idx)) {
+                        const opt = document.createElement('option');
+                        opt.value = idx;
+                        opt.textContent = `${name} (#${idx})`;
+                        otherGroup.appendChild(opt);
+                    }
+                });
+                addSelect.appendChild(otherGroup);
+            }
+
+            confCheckbox.addEventListener('change', () => {
+                cat.requiresConfirmation = confCheckbox.checked;
+                card.classList.toggle('has-confirmation', cat.requiresConfirmation);
+                confBody.style.display = cat.requiresConfirmation ? 'block' : 'none';
+                if (cat.requiresConfirmation && (!cat.confirmationClasses || cat.confirmationClasses.length === 0)) {
+                    // Pre-fill with default dog sounds if empty
+                    cat.confirmationClasses = [...DEFAULT_CONFIRMATION_CLASSES].filter(idx => idx !== cat.index);
+                    renderChips();
+                    populateAddSelect();
+                }
+            });
+
+            addSelect.addEventListener('change', () => {
+                const val = parseInt(addSelect.value, 10);
+                if (!isNaN(val)) {
+                    if (!cat.confirmationClasses) cat.confirmationClasses = [];
+                    if (!cat.confirmationClasses.includes(val)) {
+                        cat.confirmationClasses.push(val);
+                        renderChips();
+                        populateAddSelect();
+                    }
+                }
+                addSelect.value = '';
+            });
+
+            renderChips();
+            populateAddSelect();
+
+            slidersContainer.appendChild(card);
+        });
+
+        // Small OR line break before the "Add other categories" button
+        if (activeCategories.length > 0) {
+            const orDivider = document.createElement('div');
+            orDivider.className = 'sensitivity-or-divider';
+            orDivider.innerHTML = '<span>OR</span>';
+            slidersContainer.appendChild(orDivider);
+        }
+
+        // "Add other categories" button styled like the OR chain
+        const addRow = document.createElement('div');
+        addRow.className = 'add-category-row';
+        addRow.innerHTML = `
+            <button type="button" class="add-category-btn" id="addOtherCategoriesBtn">
+                <span class="plus-icon">+</span> Add other categories
+            </button>
+        `;
+        addRow.querySelector('.add-category-btn').addEventListener('click', () => {
+            openCategoryBrowser(buildSliders);
+        });
+        slidersContainer.appendChild(addRow);
+    }
+
+    function openSensitivityModal() {
+        buildSliders();
+        modal.style.display = 'flex';
+    }
+
+    if (btn) btn.addEventListener('click', openSensitivityModal);
+    if (uploadSensitivityBtn) uploadSensitivityBtn.addEventListener('click', openSensitivityModal);
+
+    closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+    doneBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+
+    resetAllBtn.addEventListener('click', () => {
+        activeCategories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+        categorySensitivity = {};
+        activeCategories.forEach(cat => { categorySensitivity[cat.index] = cat.default; });
+        buildSliders();
+    });
+}
+
+function openCategoryBrowser(onDoneCallback) {
+    const browserModal = document.getElementById('categoryBrowserModal');
+    const closeBtn = document.getElementById('categoryBrowserClose');
+    const doneBtn = document.getElementById('categoryBrowserDone');
+    const searchInput = document.getElementById('categorySearch');
+    const listContainer = document.getElementById('categoryList');
+    const countDisplay = document.getElementById('categoryCount');
+
+    // All 521 class names from the model (loaded at runtime) or use static list
+    const allClassNames = ALL_YAMNET_CLASSES;
+
+    function renderList(filter) {
+        listContainer.innerHTML = '';
+        const lowerFilter = (filter || '').toLowerCase();
+        let shown = 0;
+        const activeIndices = new Set(activeCategories.map(c => c.index));
+
+        allClassNames.forEach((name, index) => {
+            if (lowerFilter && !name.toLowerCase().includes(lowerFilter) && !String(index).includes(lowerFilter)) return;
+            shown++;
+            const item = document.createElement('div');
+            const isActive = activeIndices.has(index);
+            item.className = 'category-list-item' + (isActive ? ' checked' : '');
+            const isDefault = DEFAULT_CATEGORIES.some(d => d.index === index);
+            item.innerHTML = `
+                <input type="checkbox" ${isActive ? 'checked' : ''} data-index="${index}">
+                <span class="cat-index">#${index}</span>
+                <span class="cat-name">${name}${isDefault ? ' <em style="color:#888;font-size:11px;">(default)</em>' : ''}</span>
+            `;
+            const checkbox = item.querySelector('input[type="checkbox"]');
+            checkbox.addEventListener('change', () => {
+                if (checkbox.checked) {
+                    const defaultDef = DEFAULT_CATEGORIES.find(d => d.index === index);
+                    if (defaultDef) {
+                        activeCategories.push(JSON.parse(JSON.stringify(defaultDef)));
+                        categorySensitivity[index] = defaultDef.default;
+                    } else {
+                        activeCategories.push({
+                            index,
+                            name,
+                            default: 0.3,
+                            requiresConfirmation: false,
+                            confirmationClasses: []
+                        });
+                        categorySensitivity[index] = 0.3;
+                    }
+                    activeIndices.add(index);
+                    item.classList.add('checked');
+                } else {
+                    activeCategories = activeCategories.filter(c => c.index !== index);
+                    delete categorySensitivity[index];
+                    activeIndices.delete(index);
+                    item.classList.remove('checked');
+                }
+                countDisplay.textContent = `${activeCategories.length} categories active · ${shown} shown`;
+            });
+            item.addEventListener('click', (e) => {
+                if (e.target !== checkbox) {
+                    checkbox.checked = !checkbox.checked;
+                    checkbox.dispatchEvent(new Event('change'));
+                }
+            });
+            listContainer.appendChild(item);
+        });
+        countDisplay.textContent = `${activeCategories.length} categories active · ${shown} shown`;
+    }
+
+    searchInput.value = '';
+    renderList('');
+
+    searchInput.addEventListener('input', () => { renderList(searchInput.value); });
+
+    function closeBrowser() {
+        browserModal.style.display = 'none';
+        if (onDoneCallback) onDoneCallback();
+    }
+
+    closeBtn.onclick = closeBrowser;
+    doneBtn.onclick = closeBrowser;
+    browserModal.onclick = (e) => { if (e.target === browserModal) closeBrowser(); };
+
+    browserModal.style.display = 'flex';
 }
 
 function updateTotalRecordings() {
     totalRecordingsDisplay.textContent = `Total Recordings = ${totalRecordings}`;
+}
+
+function formatLogTime(date) {
+    if (!date) return '—';
+    const hours = date.getHours();
+    const minutes = date.getMinutes().toString().padStart(2, '0');
+    const seconds = date.getSeconds().toString().padStart(2, '0');
+    const ampm = hours >= 12 ? 'pm' : 'am';
+    const displayHours = hours % 12 || 12;
+    const day = date.getDate();
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${day} ${monthNames[date.getMonth()]} ${date.getFullYear()}, ${displayHours}:${minutes}:${seconds}${ampm}`;
+}
+
+function updateLogSessionTimes() {
+    logStartTimeDisplay.textContent = `Start Time = ${formatLogTime(logSessionStartDate)}`;
+    logEndTimeDisplay.textContent = `End Time = ${formatLogTime(logSessionEndDate)}`;
 }
 
 function updateDetectionList(topClasses) {
@@ -678,39 +1318,28 @@ function updateDetectionList(topClasses) {
         placeholderClasses.forEach((classInfo, index) => {
             const detectionItem = document.createElement('div');
             detectionItem.className = 'detection-item placeholder-item';
+            const pct = (classInfo.score * 100).toFixed(1);
             detectionItem.innerHTML = `
+                <div class="detection-bar" style="width:${pct}%"></div>
                 <span class="class-name">${index + 1}. ${classInfo.name}</span>
-                <span class="confidence">${(classInfo.score * 100).toFixed(1)}%</span>
+                <span class="confidence">${pct}%</span>
             `;
             detectionList.appendChild(detectionItem);
         });
     } else {
-        // Show actual detection results when recording
-        const dogClasses = [67, 68, 69, 70, 71, 72, 73, 74, 75, 117]; // Animal, Domestic animals, Dog, Bark, Yip, Howl, Bow-wow, Growling, Whimper, Canidae
         topClasses.slice(0, 5).forEach((classInfo, index) => {
             const detectionItem = document.createElement('div');
             detectionItem.className = 'detection-item';
-            // Check if this is a dog-related class and above tolerance (sensitivity threshold)
-            if (dogClasses.includes(classInfo.index) && classInfo.score > sensitivity) {
-                detectionItem.classList.add('above-tolerance');
-            } else if (dogClasses.includes(classInfo.index) && classInfo.score > 0.01) {
-                detectionItem.classList.add('below-tolerance');
-            }
+            const pct = (classInfo.score * 100).toFixed(1);
             detectionItem.innerHTML = `
+                <div class="detection-bar" style="width:${pct}%"></div>
                 <span class="class-name">${index + 1}. ${classInfo.name}</span>
-                <span class="confidence">${(classInfo.score * 100).toFixed(1)}%</span>
+                <span class="confidence">${pct}%</span>
             `;
             detectionList.appendChild(detectionItem);
         });
     }
 
-    // If this is the first detection update and we're still in loading state, enable the button and change to stop recording
-    if (isRecording && startStopBtn.disabled && startStopBtn.classList.contains('loading')) {
-        startStopBtn.disabled = false;
-        startStopBtn.classList.remove('loading');
-        startStopBtn.textContent = 'Stop Recording';
-        startStopBtn.classList.add('stop-btn');
-    }
 }
 
 function addPlaceholderEntries() {
@@ -734,15 +1363,26 @@ function deleteRow(row) {
     // Update total recordings counter
     totalRecordings--;
     updateTotalRecordings();
+
+    // Recalculate end time from remaining rows
+    const remainingRows = dogLogBody.querySelectorAll('tr:not(.placeholder-row)');
+    if (remainingRows.length === 0) {
+        logSessionEndDate = null;
+    } else {
+        // Last row in the table is the most recent detection
+        const lastRow = remainingRows[remainingRows.length - 1];
+        logSessionEndDate = lastRow.detectionDate || null;
+    }
+    updateLogSessionTimes();
 }
 
-function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate) {
+function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate, detectionDate) {
     // Remove placeholder rows when first real entry is added
     const placeholders = dogLogBody.querySelectorAll('.placeholder-row');
     placeholders.forEach(placeholder => placeholder.remove());
 
     const row = document.createElement('tr');
-    const now = new Date();
+    const now = detectionDate || new Date();
     const day = now.getDate();
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const month = monthNames[now.getMonth()];
@@ -802,12 +1442,17 @@ function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate) {
     row.sampleRate = sampleRate;
     row.soundName = soundName;
     row.timestamp = formattedTimestamp;
+    row.detectionDate = now;
 
     dogLogBody.appendChild(row);
 
     // Update total recordings counter
     totalRecordings++;
     updateTotalRecordings();
+
+    // Update end time to this detection's timestamp
+    logSessionEndDate = detectionDate || new Date();
+    updateLogSessionTimes();
 }
 
 function log(message) {
@@ -879,18 +1524,21 @@ function showToast(message) {
 
 async function playAudio(audioData, sampleRate) {
     try {
+        // Work on a copy to avoid mutating the original audio data
+        const normalizedData = new Float32Array(audioData);
+
         // Normalize audio to prevent quiet playback
-        const maxAmp = Math.max(...audioData.map(Math.abs));
+        const maxAmp = Math.max(...normalizedData.map(Math.abs));
         if (maxAmp > 0) {
-            for (let i = 0; i < audioData.length; i++) {
-                audioData[i] = audioData[i] / maxAmp;
+            for (let i = 0; i < normalizedData.length; i++) {
+                normalizedData[i] = normalizedData[i] / maxAmp;
             }
         }
 
         // Convert Float32Array to 16-bit PCM
-        const pcmData = new Int16Array(audioData.length);
-        for (let i = 0; i < audioData.length; i++) {
-            pcmData[i] = Math.max(-32768, Math.min(32767, audioData[i] * 32768));
+        const pcmData = new Int16Array(normalizedData.length);
+        for (let i = 0; i < normalizedData.length; i++) {
+            pcmData[i] = Math.max(-32768, Math.min(32767, normalizedData[i] * 32768));
         }
 
         // Create WAV file in memory
@@ -1064,7 +1712,7 @@ function generateHtmlBlob() {
 <body>
     <h1>Dog Barking Log - ${new Date().toLocaleDateString()}</h1>
     <p>Generated on ${new Date().toLocaleString()}</p>
-    <div class="total-recordings">Total Recordings = ${totalRecordings}</div>
+    <div class="total-recordings">Total Recordings = ${totalRecordings} | Start Time = ${formatLogTime(logSessionStartDate)} | End Time = ${formatLogTime(logSessionEndDate)}</div>
     <table>
         <thead>
             <tr>
@@ -1142,7 +1790,7 @@ function saveAsCsv() {
         return;
     }
 
-    let csvContent = `Total Recordings = ${totalRecordings}\nTimestamp,Sound Recorded\n`;
+    let csvContent = `Total Recordings = ${totalRecordings}\nStart Time = ${formatLogTime(logSessionStartDate)}\nEnd Time = ${formatLogTime(logSessionEndDate)}\nTimestamp,Sound Recorded\n`;
 
     rows.forEach((row) => {
         if (row.timestamp && row.soundName) {
@@ -1188,30 +1836,6 @@ for (let i = 0; i < accordions.length; i++) {
     });
 }
 
-// Collapsible section functionality
-let isCollapsed = false;
-const collapsibleTab = document.getElementById('collapsibleTab');
-const collapsibleLine = document.getElementById('collapsibleLine');
-const infoColumns = document.querySelector('.info-columns');
-
-if (collapsibleTab && infoColumns) {
-    collapsibleTab.addEventListener('click', function() {
-        isCollapsed = !isCollapsed;
-        const tabText = this.querySelector('.tab-text');
-
-        if (isCollapsed) {
-            // Hide the columns
-            infoColumns.classList.add('collapsed');
-            collapsibleLine.classList.add('collapsed');
-            tabText.textContent = 'show ▼';
-        } else {
-            // Show the columns
-            infoColumns.classList.remove('collapsed');
-            collapsibleLine.classList.remove('collapsed');
-            tabText.textContent = 'hide ▲';
-        }
-    });
-}
 
 function handleShareClick() {
     if (hasShared && lastShareUrl) {
@@ -1423,9 +2047,7 @@ function handleDrop(event) {
 
     const files = event.dataTransfer.files;
     if (files.length > 0) {
-        // Create a fake event to reuse handleFileSelect
-        const fakeEvent = { target: { files: [files[0]] } };
-        handleFileSelect(fakeEvent);
+        addFiles(Array.from(files));
     }
 }
 
@@ -1436,121 +2058,294 @@ function cancelProcessing() {
 
         // Reset UI
         fileProgress.style.display = 'none';
-        processFileBtn.disabled = false;
-        processFileBtn.textContent = 'Start Processing';
         cancelProcessBtn.style.display = 'none';
+        updateProcessButtonState();
+
+        // Reset file list item states
+        fileListEl.querySelectorAll('.file-list-item').forEach(item => {
+            item.classList.remove('processing');
+            const statusEl = item.querySelector('.file-status');
+            if (statusEl && statusEl.textContent === '⏳') statusEl.textContent = '';
+        });
     }
 }
 
 function handleFileSelect(event) {
-    const file = event.target.files[0];
-    if (!file) {
-        selectedFile = null;
-        fileInfo.style.display = 'none';
-        processFileBtn.disabled = true;
-        return;
-    }
+    const files = Array.from(event.target.files);
+    if (files.length === 0) return;
+    addFiles(files);
+    // Reset input so the same files can be re-selected
+    fileInput.value = '';
+}
 
-    // Validate file type
+function addFiles(files) {
     const validTypes = ['audio/', 'video/'];
-    const isValidType = validTypes.some(type => file.type.startsWith(type));
+    const maxSize = 100 * 1024 * 1024;
+    let rejected = 0;
 
-    if (!isValidType) {
-        showToast('Please select a valid audio or video file.');
-        selectedFile = null;
-        fileInfo.style.display = 'none';
-        processFileBtn.disabled = true;
+    for (const file of files) {
+        const isValidType = validTypes.some(type => file.type.startsWith(type));
+        if (!isValidType) { rejected++; continue; }
+        if (file.size > maxSize) { rejected++; continue; }
+        selectedFiles.push(file);
+    }
+
+    if (rejected > 0) {
+        showToast(`${rejected} file(s) skipped (invalid type or >100MB).`);
+    }
+
+    renderFileList();
+    updateProcessButtonState();
+}
+
+function renderFileList() {
+    if (selectedFiles.length === 0) {
+        fileListEl.style.display = 'none';
+        fileListEl.innerHTML = '';
         return;
     }
 
-    // Check file size (limit to 100MB for browser compatibility)
-    const maxSize = 100 * 1024 * 1024; // 100MB
-    if (file.size > maxSize) {
-        showToast('File is too large. Please select a file smaller than 100MB.');
-        selectedFile = null;
-        fileInfo.style.display = 'none';
+    fileListEl.style.display = 'flex';
+    fileListEl.innerHTML = '';
+
+    selectedFiles.forEach((file, index) => {
+        const item = document.createElement('div');
+        item.className = 'file-list-item';
+        item.draggable = true;
+        item.dataset.index = index;
+
+        const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+
+        item.innerHTML = `
+            <span class="drag-handle">⠿</span>
+            <span class="file-index">${index + 1}.</span>
+            <span class="file-name" title="${file.name}">${file.name}</span>
+            <span class="file-size">${sizeMB} MB</span>
+            <span class="file-status"></span>
+        `;
+
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'file-remove';
+        removeBtn.innerHTML = '×';
+        removeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectedFiles.splice(index, 1);
+            renderFileList();
+            updateProcessButtonState();
+        });
+        item.appendChild(removeBtn);
+
+        // Drag reorder events (mouse/desktop)
+        item.addEventListener('dragstart', (e) => {
+            item.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', index);
+        });
+        item.addEventListener('dragend', () => {
+            item.classList.remove('dragging');
+            fileListEl.querySelectorAll('.file-list-item').forEach(el => el.classList.remove('drag-over'));
+        });
+        item.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            item.classList.add('drag-over');
+        });
+        item.addEventListener('dragleave', () => {
+            item.classList.remove('drag-over');
+        });
+        item.addEventListener('drop', (e) => {
+            e.preventDefault();
+            item.classList.remove('drag-over');
+            const fromIndex = parseInt(e.dataTransfer.getData('text/plain'));
+            const toIndex = index;
+            if (fromIndex !== toIndex) {
+                const [moved] = selectedFiles.splice(fromIndex, 1);
+                selectedFiles.splice(toIndex, 0, moved);
+                renderFileList();
+            }
+        });
+
+        // Touch reorder events (tap devices)
+        const handle = item.querySelector('.drag-handle');
+        let touchDragIndex = null;
+        let touchClone = null;
+        let touchMoved = false;
+
+        handle.addEventListener('touchstart', (e) => {
+            touchDragIndex = index;
+            touchMoved = false;
+            touchStartY = e.touches[0].clientY;
+            // Create a floating clone for visual feedback
+            touchClone = item.cloneNode(true);
+            touchClone.style.position = 'fixed';
+            touchClone.style.zIndex = '9999';
+            touchClone.style.width = item.offsetWidth + 'px';
+            touchClone.style.opacity = '0.85';
+            touchClone.style.pointerEvents = 'none';
+            touchClone.style.boxShadow = '0 4px 12px rgba(0,0,0,0.25)';
+            touchClone.style.left = item.getBoundingClientRect().left + 'px';
+            touchClone.style.top = e.touches[0].clientY - item.offsetHeight / 2 + 'px';
+            document.body.appendChild(touchClone);
+            item.classList.add('dragging');
+        }, { passive: true });
+
+        handle.addEventListener('touchmove', (e) => {
+            if (touchDragIndex === null) return;
+            e.preventDefault();
+            touchMoved = true;
+            const touchY = e.touches[0].clientY;
+            if (touchClone) {
+                touchClone.style.top = touchY - item.offsetHeight / 2 + 'px';
+            }
+            // Highlight the item being hovered over
+            const items = fileListEl.querySelectorAll('.file-list-item');
+            items.forEach(el => el.classList.remove('drag-over'));
+            const target = document.elementFromPoint(e.touches[0].clientX, touchY);
+            if (target) {
+                const targetItem = target.closest('.file-list-item');
+                if (targetItem && targetItem !== item && fileListEl.contains(targetItem)) {
+                    targetItem.classList.add('drag-over');
+                }
+            }
+        }, { passive: false });
+
+        handle.addEventListener('touchend', (e) => {
+            if (touchDragIndex === null) return;
+            if (touchClone) {
+                touchClone.remove();
+                touchClone = null;
+            }
+            item.classList.remove('dragging');
+            const items = fileListEl.querySelectorAll('.file-list-item');
+            items.forEach(el => el.classList.remove('drag-over'));
+
+            if (touchMoved) {
+                const touchY = e.changedTouches[0].clientY;
+                const target = document.elementFromPoint(e.changedTouches[0].clientX, touchY);
+                if (target) {
+                    const targetItem = target.closest('.file-list-item');
+                    if (targetItem && targetItem !== item && fileListEl.contains(targetItem)) {
+                        const toIdx = parseInt(targetItem.dataset.index);
+                        if (touchDragIndex !== toIdx) {
+                            const [moved] = selectedFiles.splice(touchDragIndex, 1);
+                            selectedFiles.splice(toIdx, 0, moved);
+                            renderFileList();
+                        }
+                    }
+                }
+            }
+            touchDragIndex = null;
+            touchMoved = false;
+        }, { passive: true });
+
+        fileListEl.appendChild(item);
+    });
+}
+
+function updateProcessButtonState() {
+    if (selectedFiles.length > 0 && !isRecording && !isProcessingFile) {
+        processFileBtn.disabled = false;
+        processFileBtn.querySelector('.button-text').textContent = `Start Processing (${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''})`;
+    } else if (isRecording) {
         processFileBtn.disabled = true;
-        return;
-    }
-
-    selectedFile = file;
-
-    // Show file info
-    const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-    const duration = file.duration ? `${file.duration.toFixed(1)}s` : 'Unknown duration';
-    fileInfo.innerHTML = `<strong>${file.name}</strong><br>Size: ${sizeMB} MB<br>Type: ${file.type}`;
-    fileInfo.style.display = 'block';
-
-    // Enable process button if file models are loaded
-    processFileBtn.disabled = !isFileModelsLoaded;
-    if (!isFileModelsLoaded) {
-        processFileBtn.textContent = 'Load models first';
+        processFileBtn.querySelector('.button-text').textContent = 'Recording in progress';
     } else {
-        processFileBtn.textContent = 'Start Processing';
+        processFileBtn.disabled = true;
+        processFileBtn.querySelector('.button-text').textContent = 'Start Processing';
     }
 }
 
 async function processFile() {
-    if (!selectedFile || !isFileModelsLoaded) {
-        showToast('Please select a file and load models first.');
+    if (selectedFiles.length === 0) {
+        showToast('Please select files first.');
         return;
     }
 
     if (isProcessingFile) {
-        showToast('Already processing a file.');
+        showToast('Already processing.');
         return;
     }
 
     try {
+        // Load models if not already loaded
+        await ensureFileModelsLoaded();
+
         isProcessingFile = true;
         processFileBtn.disabled = true;
-        processFileBtn.textContent = 'Processing...';
+        processFileBtn.querySelector('.button-text').textContent = 'Processing...';
         cancelProcessBtn.style.display = 'inline-block';
-
-        // Show progress
         fileProgress.style.display = 'block';
-        updateFileProgress(0, 'Decoding audio...');
 
-        // Create audio context for decoding
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        // Set session start time from file start time input (or now if not set)
+        if (!logSessionStartDate) {
+            const anchorValue = fileStartTimeInput ? fileStartTimeInput.value : '';
+            logSessionStartDate = anchorValue ? new Date(anchorValue) : new Date();
+            updateLogSessionTimes();
+        }
 
-        // Read file as array buffer
-        const arrayBuffer = await selectedFile.arrayBuffer();
+        const totalFiles = selectedFiles.length;
 
-        // Decode audio data
-        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+        for (let fileIdx = 0; fileIdx < totalFiles; fileIdx++) {
+            if (!isProcessingFile) break;
 
-        updateFileProgress(10, 'Audio decoded, analyzing...');
+            const file = selectedFiles[fileIdx];
 
-        // Get mono audio data (mix channels if stereo)
-        const channelData = audioBuffer.getChannelData(0); // Use first channel
-        const sampleRate = audioBuffer.sampleRate;
-        const totalSamples = channelData.length;
+            // Update file list UI to show current file
+            const items = fileListEl.querySelectorAll('.file-list-item');
+            items.forEach((item, i) => {
+                item.classList.remove('processing', 'completed');
+                const statusEl = item.querySelector('.file-status');
+                if (i < fileIdx) {
+                    item.classList.add('completed');
+                    statusEl.textContent = '✓';
+                } else if (i === fileIdx) {
+                    item.classList.add('processing');
+                    statusEl.textContent = '⏳';
+                } else {
+                    statusEl.textContent = '';
+                }
+            });
 
-        log(`Processing file: ${selectedFile.name}, duration: ${(totalSamples / sampleRate).toFixed(1)}s, sample rate: ${sampleRate}Hz`);
+            updateFileProgress(0, `File ${fileIdx + 1}/${totalFiles}: Decoding ${file.name}...`);
 
-        // Process audio in chunks
-        await processAudioFile(channelData, sampleRate, totalSamples);
+            const decodeCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const arrayBuffer = await file.arrayBuffer();
+            const audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
 
-        // Hide progress
+            const channelData = audioBuffer.getChannelData(0);
+            const sampleRate = audioBuffer.sampleRate;
+            const totalSamples = channelData.length;
+
+            log(`Processing file ${fileIdx + 1}/${totalFiles}: ${file.name}, duration: ${(totalSamples / sampleRate).toFixed(1)}s`);
+
+            updateFileProgress(10, `File ${fileIdx + 1}/${totalFiles}: Analyzing ${file.name}...`);
+
+            await processAudioFile(channelData, sampleRate, totalSamples, fileIdx, totalFiles, file.name);
+
+            // Mark completed
+            if (items[fileIdx]) {
+                items[fileIdx].classList.remove('processing');
+                items[fileIdx].classList.add('completed');
+                const statusEl = items[fileIdx].querySelector('.file-status');
+                if (statusEl) statusEl.textContent = '✓';
+            }
+        }
+
         fileProgress.style.display = 'none';
-
-        // Reset UI
         processFileBtn.disabled = false;
-        processFileBtn.textContent = 'Start Processing';
+        processFileBtn.querySelector('.button-text').textContent = `Start Processing (${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''})`;
         cancelProcessBtn.style.display = 'none';
         isProcessingFile = false;
 
-        showToast('File processing complete!');
+        showToast('All files processed!');
 
     } catch (error) {
         log(`File processing error: ${error.message}`);
         showToast(`Error processing file: ${error.message}`);
 
-        // Reset UI
         fileProgress.style.display = 'none';
         processFileBtn.disabled = false;
-        processFileBtn.textContent = 'Start Processing';
+        updateProcessButtonState();
         cancelProcessBtn.style.display = 'none';
         isProcessingFile = false;
     }
@@ -1561,7 +2356,7 @@ function updateFileProgress(percentage, text) {
     progressText.textContent = text;
 }
 
-async function processAudioFile(audioData, sampleRate, totalSamples) {
+async function processAudioFile(audioData, sampleRate, totalSamples, fileIdx, totalFiles, fileName) {
     // Reset buffers for file processing
     windowBuffer = new Float32Array(WINDOW_SIZE);
     saveBuffer = new Float32Array(SAVE_BUFFER_SIZE);
@@ -1572,6 +2367,8 @@ async function processAudioFile(audioData, sampleRate, totalSamples) {
     predictionCount = 0;
     fileCurrentTime = 0;
 
+    const filePrefix = totalFiles > 1 ? `File ${fileIdx + 1}/${totalFiles}: ` : '';
+
     // Resample to 16kHz if needed
     let processedData = audioData;
     if (sampleRate !== 16000) {
@@ -1579,30 +2376,26 @@ async function processAudioFile(audioData, sampleRate, totalSamples) {
         sampleRate = 16000;
     }
 
-    const chunkSize = 10000; // Process in 10k sample chunks (about 0.625s at 16kHz)
+    const chunkSize = 10000;
     let processedSamples = 0;
 
     for (let i = 0; i < processedData.length; i += chunkSize) {
-        if (!isProcessingFile) break; // Allow cancellation
+        if (!isProcessingFile) break;
 
         const chunk = processedData.slice(i, i + chunkSize);
         processedSamples += chunk.length;
 
-        // Update current time position
         fileCurrentTime = processedSamples / sampleRate;
 
-        // Update progress
         const progress = Math.min(90, 10 + (processedSamples / processedData.length) * 80);
-        updateFileProgress(progress, `Analyzing... ${Math.round(fileCurrentTime * 10) / 10}s processed`);
+        updateFileProgress(progress, `${filePrefix}${Math.round(fileCurrentTime * 10) / 10}s processed`);
 
-        // Process chunk
         await processAudioChunk(chunk, sampleRate);
 
-        // Small delay to prevent blocking UI
         await new Promise(resolve => setTimeout(resolve, 1));
     }
 
-    updateFileProgress(100, 'Analysis complete');
+    updateFileProgress(100, `${filePrefix}Complete`);
 }
 
 function initModalListeners() {
@@ -1638,6 +2431,346 @@ function initModalListeners() {
             if (e.target === this) hideShareResultModal();
         });
     }
+}
+
+// Scrolling spectrogram waveform visualization
+let waveformLastDrawTime = 0;
+const WAVEFORM_SCROLL_SPEED = 50; // ms between columns — controls scroll speed
+
+function resizeWaveformCanvas() {
+    const container = waveformCanvas.parentElement;
+    // Use raw pixel dimensions (no DPR scaling) for pixel-perfect scrolling
+    waveformCanvas.width = container.clientWidth;
+    waveformCanvas.height = container.clientHeight;
+    waveformCanvas.style.width = container.clientWidth + 'px';
+    waveformCanvas.style.height = container.clientHeight + 'px';
+}
+
+function drawIdleWaveform() {
+    const w = waveformCanvas.width;
+    const h = waveformCanvas.height;
+
+    waveformCtx.fillStyle = '#0a0a14';
+    waveformCtx.fillRect(0, 0, w, h);
+
+    // Deterministic pseudo-random
+    let seed = 12345;
+    function rand() {
+        seed = (seed * 16807 + 0) % 2147483647;
+        return (seed - 1) / 2147483646;
+    }
+
+    // Generate amplitude envelope: mostly quiet with bark spikes
+    const amplitudes = new Float32Array(w);
+
+    // Bark events: position (0-1), width (pixels), intensity (0-1)
+    const barks = [
+        { pos: 0.08, width: 12, intensity: 0.7 },
+        { pos: 0.12, width: 18, intensity: 0.9 },
+        { pos: 0.15, width: 8,  intensity: 0.5 },
+        { pos: 0.32, width: 22, intensity: 1.0 },
+        { pos: 0.36, width: 14, intensity: 0.85 },
+        { pos: 0.39, width: 10, intensity: 0.6 },
+        { pos: 0.58, width: 20, intensity: 0.95 },
+        { pos: 0.62, width: 16, intensity: 0.75 },
+        { pos: 0.80, width: 24, intensity: 1.0 },
+        { pos: 0.84, width: 12, intensity: 0.8 },
+        { pos: 0.87, width: 8,  intensity: 0.55 },
+    ];
+
+    for (let x = 0; x < w; x++) {
+        amplitudes[x] = 0.02 + rand() * 0.03;
+    }
+
+    // Add bark spikes with smooth attack/decay
+    for (const bark of barks) {
+        const cx = Math.floor(bark.pos * w);
+        const halfW = Math.floor(bark.width / 2);
+        for (let dx = -halfW; dx <= halfW; dx++) {
+            const x = cx + dx;
+            if (x < 0 || x >= w) continue;
+            const t = Math.abs(dx) / halfW;
+            const envelope = dx < 0
+                ? Math.pow(1 - t, 0.5)
+                : Math.pow(1 - t, 1.5);
+            const val = bark.intensity * envelope * (0.8 + rand() * 0.2);
+            amplitudes[x] = Math.max(amplitudes[x], val);
+        }
+    }
+
+    // Smooth slightly
+    const smoothed = new Float32Array(w);
+    for (let x = 0; x < w; x++) {
+        let sum = 0, count = 0;
+        for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx >= 0 && nx < w) { sum += amplitudes[nx]; count++; }
+        }
+        smoothed[x] = sum / count;
+    }
+
+    // Draw waveform bars from bottom up
+    for (let x = 0; x < w; x++) {
+        const amp = smoothed[x];
+        const barH = Math.max(1, amp * h * 0.95);
+
+        waveformCtx.fillStyle = ampColor(amp);
+        waveformCtx.fillRect(x, h - barH, 1, barH);
+    }
+
+    // Dim slightly to distinguish from live
+    waveformCtx.fillStyle = 'rgba(10, 10, 20, 0.25)';
+    waveformCtx.fillRect(0, 0, w, h);
+
+    // Draw detection marker lines at bark peaks (matching live visualiser style)
+    const peakPositions = [0.12, 0.32, 0.58, 0.80];
+    waveformCtx.save();
+    for (const pos of peakPositions) {
+        const screenX = Math.floor(pos * w);
+
+        // Thin vertical line
+        waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.7)';
+        waveformCtx.lineWidth = 1;
+        waveformCtx.beginPath();
+        waveformCtx.moveTo(screenX, 0);
+        waveformCtx.lineTo(screenX, h);
+        waveformCtx.stroke();
+
+        // Tick/check icon at top
+        const tickY = 18;
+        const tickSize = 5;
+        waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.9)';
+        waveformCtx.lineWidth = 2;
+        waveformCtx.lineCap = 'round';
+        waveformCtx.beginPath();
+        waveformCtx.moveTo(screenX - tickSize * 0.4, tickY);
+        waveformCtx.lineTo(screenX, tickY + tickSize * 0.5);
+        waveformCtx.lineTo(screenX + tickSize * 0.7, tickY - tickSize * 0.4);
+        waveformCtx.stroke();
+
+        // "Bark recorded!" label next to tick
+        waveformCtx.font = '9px system-ui, sans-serif';
+        waveformCtx.fillStyle = 'rgba(0, 255, 100, 0.9)';
+        waveformCtx.fillText('Bark recorded!', screenX + tickSize + 4, tickY + 4);
+    }
+    waveformCtx.restore();
+}
+
+function ampColor(amp) {
+    let r, g, b;
+    if (amp < 0.3) {
+        r = 30; g = 120 + Math.floor(amp / 0.3 * 60); b = 80;
+    } else if (amp < 0.6) {
+        const t = (amp - 0.3) / 0.3;
+        r = Math.floor(30 + 200 * t);
+        g = Math.floor(180 + 40 * t);
+        b = Math.floor(80 - 60 * t);
+    } else {
+        const t = (amp - 0.6) / 0.4;
+        r = 230 + Math.floor(25 * t);
+        g = Math.floor(220 - 150 * t);
+        b = Math.floor(20 + 10 * t);
+    }
+    return `rgb(${r},${g},${b})`;
+}
+
+// Spectrogram color: dark → deep blue → teal → green → yellow → red → white
+function spectrogramRGB(v) {
+    let r, g, b;
+    if (v < 0.08) {
+        // Near-silence: very dark
+        const t = v / 0.08;
+        r = Math.floor(5 * t); g = Math.floor(5 * t); b = Math.floor(15 * t);
+    } else if (v < 0.20) {
+        // Quiet: dark blue/indigo
+        const t = (v - 0.08) / 0.12;
+        r = Math.floor(5 + 15 * t); g = Math.floor(5 + 10 * t); b = Math.floor(15 + 60 * t);
+    } else if (v < 0.35) {
+        // Low-mid: blue → teal
+        const t = (v - 0.20) / 0.15;
+        r = Math.floor(20 - 10 * t); g = Math.floor(15 + 80 * t); b = Math.floor(75 + 30 * t);
+    } else if (v < 0.50) {
+        // Mid: teal → green
+        const t = (v - 0.35) / 0.15;
+        r = Math.floor(10 + 30 * t); g = Math.floor(95 + 80 * t); b = Math.floor(105 - 70 * t);
+    } else if (v < 0.65) {
+        // Mid-high: green → yellow
+        const t = (v - 0.50) / 0.15;
+        r = Math.floor(40 + 200 * t); g = Math.floor(175 + 50 * t); b = Math.floor(35 - 25 * t);
+    } else if (v < 0.82) {
+        // High: yellow → orange/red
+        const t = (v - 0.65) / 0.17;
+        r = Math.floor(240 + 15 * t); g = Math.floor(225 - 130 * t); b = Math.floor(10 + 5 * t);
+    } else {
+        // Very loud: red → bright white/pink
+        const t = (v - 0.82) / 0.18;
+        r = 255; g = Math.floor(95 + 140 * t); b = Math.floor(15 + 180 * t);
+    }
+    return [r, g, b];
+}
+
+function spectrogramCSS(v) {
+    const c = spectrogramRGB(v);
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+// Two-canvas scrolling spectrogram: columns are written into an offscreen
+// ring buffer canvas. Each frame we composite it onto the visible canvas at
+// the correct offset — no getImageData/putImageData shifting needed.
+let spectroBuffer = null;   // offscreen canvas
+let spectroBufferCtx = null;
+let spectroWriteHead = 0;   // next x to write in ring buffer
+const SCROLL_PX = 2;        // pixels per column
+let detectionMarkers = [];  // ring-buffer x positions where detections were logged
+
+function startWaveformAnimation() {
+    if (waveformAnimId) cancelAnimationFrame(waveformAnimId);
+    waveformLastDrawTime = 0;
+
+    const w = waveformCanvas.width;
+    const h = waveformCanvas.height;
+
+    // Create (or resize) the offscreen ring buffer canvas
+    const needsReset = !spectroBuffer || spectroBuffer.width !== w || spectroBuffer.height !== h;
+    if (needsReset) {
+        spectroBuffer = document.createElement('canvas');
+        spectroBuffer.width = w;
+        spectroBuffer.height = h;
+        spectroBufferCtx = spectroBuffer.getContext('2d');
+    }
+    // Only clear buffer on fresh start, not resume
+    if (needsReset || recordingElapsedOffset === 0) {
+        spectroBufferCtx.fillStyle = '#0a0a14';
+        spectroBufferCtx.fillRect(0, 0, w, h);
+        spectroWriteHead = 0;
+        detectionMarkers = [];
+
+        waveformCtx.fillStyle = '#0a0a14';
+        waveformCtx.fillRect(0, 0, w, h);
+    }
+
+    analyserNode.fftSize = 512;
+    analyserNode.smoothingTimeConstant = 0.35;
+    analyserNode.minDecibels = -90;
+    analyserNode.maxDecibels = -10;
+
+    // Pre-allocate freq data array
+    const freqData = new Uint8Array(analyserNode.frequencyBinCount);
+
+    function draw(timestamp) {
+        if (!isRecording || !analyserNode) return;
+
+        if (timestamp - waveformLastDrawTime < WAVEFORM_SCROLL_SPEED) {
+            waveformAnimId = requestAnimationFrame(draw);
+            return;
+        }
+        waveformLastDrawTime = timestamp;
+
+        const w = waveformCanvas.width;
+        const h = waveformCanvas.height;
+
+        analyserNode.getByteFrequencyData(freqData);
+
+        // Write new column into ring buffer at writeHead
+        const x = spectroWriteHead;
+
+        // Clear the column
+        spectroBufferCtx.fillStyle = '#0a0a14';
+        spectroBufferCtx.fillRect(x, 0, SCROLL_PX, h);
+
+        // Draw frequency bins: low freq at bottom, high at top
+        const usableBins = Math.floor(freqData.length * 0.7);
+        for (let i = 0; i < usableBins; i++) {
+            const val = freqData[i] / 255;
+            const boosted = Math.min(1, Math.pow(val, 0.6) * 1.3);
+            if (boosted < 0.03) continue;
+
+            spectroBufferCtx.fillStyle = spectrogramCSS(boosted);
+            const yTop = h - ((i + 1) / usableBins) * h;
+            const binH = Math.max(1, Math.ceil(h / usableBins));
+            spectroBufferCtx.fillRect(x, yTop, SCROLL_PX, binH);
+        }
+
+        // Advance write head (wraps around)
+        spectroWriteHead = (spectroWriteHead + SCROLL_PX) % w;
+
+        // Composite ring buffer onto visible canvas:
+        // Draw from writeHead→end, then 0→writeHead
+        // This makes the newest column appear on the right edge
+        const readStart = spectroWriteHead;
+        const rightChunkW = w - readStart;
+
+        waveformCtx.clearRect(0, 0, w, h);
+        if (rightChunkW > 0) {
+            waveformCtx.drawImage(spectroBuffer, readStart, 0, rightChunkW, h, 0, 0, rightChunkW, h);
+        }
+        if (readStart > 0) {
+            waveformCtx.drawImage(spectroBuffer, 0, 0, readStart, h, rightChunkW, 0, readStart, h);
+        }
+
+        // Draw detection marker lines
+        if (detectionMarkers.length > 0) {
+            // Remove markers that have been scrolled off (overwritten by the write head)
+            detectionMarkers = detectionMarkers.filter(mx => {
+                // A marker is stale if the write head has passed over it
+                // Check if mx is in the "already overwritten" zone
+                const dist = (spectroWriteHead - mx + w) % w;
+                return dist < w - SCROLL_PX;
+            });
+
+            waveformCtx.save();
+            for (const mx of detectionMarkers) {
+                // Convert ring-buffer x to visible canvas x
+                let screenX;
+                if (mx >= readStart) {
+                    screenX = mx - readStart;
+                } else {
+                    screenX = (w - readStart) + mx;
+                }
+
+                // Draw thin vertical line
+                waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.7)';
+                waveformCtx.lineWidth = 1;
+                waveformCtx.beginPath();
+                waveformCtx.moveTo(screenX, 0);
+                waveformCtx.lineTo(screenX, h);
+                waveformCtx.stroke();
+
+                // Draw tick/check icon at top
+                const tickY = 8;
+                const tickSize = 5;
+                waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.9)';
+                waveformCtx.lineWidth = 2;
+                waveformCtx.lineCap = 'round';
+                waveformCtx.beginPath();
+                waveformCtx.moveTo(screenX - tickSize * 0.4, tickY);
+                waveformCtx.lineTo(screenX, tickY + tickSize * 0.5);
+                waveformCtx.lineTo(screenX + tickSize * 0.7, tickY - tickSize * 0.4);
+                waveformCtx.stroke();
+            }
+            waveformCtx.restore();
+        }
+
+        waveformAnimId = requestAnimationFrame(draw);
+    }
+
+    waveformAnimId = requestAnimationFrame(draw);
+}
+
+function stopWaveformAnimation() {
+    if (waveformAnimId) {
+        cancelAnimationFrame(waveformAnimId);
+        waveformAnimId = null;
+    }
+}
+
+function updateRecordingTimer() {
+    if (!recordingStartTime) return;
+    const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000 + recordingElapsedOffset);
+    const hrs = Math.floor(elapsed / 3600).toString().padStart(2, '0');
+    const mins = Math.floor((elapsed % 3600) / 60).toString().padStart(2, '0');
+    const secs = (elapsed % 60).toString().padStart(2, '0');
+    recElapsed.textContent = `${hrs}:${mins}:${secs}`;
 }
 
 window.addEventListener('load', init);

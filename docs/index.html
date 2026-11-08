@@ -6,7 +6,7 @@
     <meta name="description" content="Completely open source and offline dog barking detector using machine learning to log barks. Build evidence against noisy neighbors or monitor your pet.">
     <title>Dog Barking Detector Online | The easiest way to track when a dog is barking</title>
     <link rel="icon" type="image/svg+xml" href="favicon.png">
-    <link rel="stylesheet" href="style.css?v=1.0.19">
+    <link rel="stylesheet" href="style.css?v=1.0.20">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
@@ -47,109 +47,131 @@
     </header>
     <div class="container">
         <div id="toast" class="toast" style="display: none;"></div>
-        <p class="description">This is a dog barking detection tool. Completely open source and runs offline. It uses machine learning recognition to log when a dog barks. Useful for keeping track of when your dog is barking!</p>
-        <div class="info-columns">
-            <div class="column">
-                <h3>How it Works</h3>
-                <p>This tool uses the <a href="https://github.com/tensorflow/models/tree/master/research/audioset/yamnet" target="_blank">YAMNet</a> audio classification model, a deep neural network trained on the <a href="https://research.google.com/audioset/" target="_blank">AudioSet</a> dataset. It processes audio in real-time, analyzing 1-second chunks at 16kHz sample rate. The model classifies sounds into 521 categories, with specific focus on dog vocalizations (classes 70-75: Bark, Yip, Howl, Bow-wow, Growling, Whimper, etc).</p>
-                <p>Built with <a href="https://www.tensorflow.org/js" target="_blank">TensorFlow.js</a> for client-side inference, ensuring complete privacy as all processing happens in your browser. Audio capture and processing is handled through the <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API" target="_blank">Web Audio API</a>.</p>
-                <p>The YAMNet model is loaded from <a href="https://tfhub.dev/google/yamnet/1" target="_blank">TensorFlow Hub</a> and converted to TensorFlow.js format for browser compatibility.</p>
+        <p class="description">This is a dog barking detection tool. Completely open source and runs offline in your own browser. It uses audio recognition to track when a dog barks. Useful for keeping track of when a dog is barking!</p>
+        <div class="instructions-panel">
+            <div class="instructions-header">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                <span>How to use</span>
             </div>
-            <div class="column">
-                <h3>Open Source</h3>
-                <p>This project is completely open source and runs entirely without a server. No data is sent to any servers or 3rd party services - everything happens in your browser.</p>
-                <p><a href="https://github.com/jatacid/dogbarkingdetector" target="_blank" class="github-button"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg> GitHub</a></p>
-                <p>Built with modern web technologies: HTML5, CSS3, JavaScript, TensorFlow.js</p>
-                <p>License: MIT</p>
-            </div>
-            <div class="column">
-                <h3>Support</h3>
-                <p>Contact me with any questions, feedback, bugs or feature requests. Please consider supporting the project on github as well.<br><br> I build small side projects, plugins, chrome extensions, and digital art - always tinkering. Contact me at <a href="https://j7digital.com/" target="_blank">https://j7digital.com/</a></p>
-                <div class="donation-section">
-                    <a href="https://www.paypal.com/donate/?hosted_button_id=9VFG2KJ8HW6EW" target="_blank" class="paypal-button">
-                        <div class="paypal-content">
-                            <p class="donation-text">Did you like this tool?<br>Donations here</p>
-                            <img src="PP_logo_h_150x38.png" alt="PayPal Logo" class="paypal-logo" />
-                        </div>
-                    </a>
+            <p>Hit <strong>Record</strong> to use your device's microphone, or <strong>Upload</strong> to process audio file/s. Any sounds that meet the sensitivity settings will be captured and logged to the table below.</p>
+        </div>
+        <div class="recorder-widget">
+            <div class="waveform-row">
+                <div class="waveform-container">
+                    <canvas id="waveformCanvas"></canvas>
                 </div>
-                <p class="donation-text" style="margin-top: 15px;">
-                    Alternatively, share this with your friends or community groups!
-                </p>
-                <button id="shareAppBtn" style="padding: 8px 16px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px;">
-                    🔗 Share
+                <div class="waveform-detections">
+                    <div class="waveform-detections-header">Currently Detected</div>
+                    <div id="detectionList"></div>
+                </div>
+            </div>
+            <div class="recorder-controls">
+                <div class="recorder-buttons">
+                    <button id="recordBtn" class="rec-btn" title="Record">
+                        <svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="currentColor"/></svg>
+                    </button>
+                    <button id="stopBtn" class="stop-rec-btn" disabled title="Stop">
+                        <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="2" fill="currentColor"/></svg>
+                    </button>
+                    <button id="resetBtn" class="stop-rec-btn" disabled title="Reset">↺</button>
+                </div>
+                <span id="recStatus" class="rec-status">Ready - press record to start</span>
+                <div class="rec-time-info">
+
+                    <span id="recElapsed" class="rec-elapsed">00:00:00</span>
+                </div>
+                <button id="sensitivitySettingsBtn" class="upload-control-btn" title="Sensitivity Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+                <button id="uploadToggleBtn" class="upload-control-btn" title="Upload files to analyze"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></button>
+            </div>
+            <div id="recProgressBar" class="rec-progress-bar" style="display:none;">
+                <div class="rec-progress-track"><div id="recProgressFill" class="rec-progress-fill"></div></div>
+                <span id="recProgressText" class="rec-progress-text">Loading...</span>
+            </div>
+            <p id="micHelpText" style="display: none; font-size: 12px; color: #666; margin-top: 5px;">You may need to open this in a new tab in a separate browser window. It will not work in in-app browsers.</p>
+        </div>
+        <div id="uploadModal" class="modal" style="display: none;">
+            <div class="modal-content upload-modal-content">
+                <div class="upload-panel-header">
+                    <h3>Upload &amp; Analyze Files</h3>
+                    <button id="uploadPanelClose" class="upload-panel-close">&times;</button>
+                </div>
+                <div id="dropZone" class="drop-zone">
+                    <input type="file" id="fileInput" accept="audio/*,video/*" multiple>
+                    <div class="drop-zone-content">
+                        <div class="drop-zone-icon">📁</div>
+                        <div class="drop-zone-text">Drop files here or click to browse</div>
+                        <div class="drop-zone-hint">Supports MP3, WAV, MP4, WebM, and more. Select multiple files.</div>
+                    </div>
+                </div>
+                <div id="fileList" class="file-list" style="display: none;"></div>
+                <div class="timestamp-setting">
+                    <label for="fileStartTime">
+                        <span class="timestamp-label">Recording Start Time</span>
+                        <span class="timestamp-hint">Set when the recording started so detections are logged at the correct time</span>
+                    </label>
+                    <div class="timestamp-input-row">
+                        <input type="datetime-local" id="fileStartTime" step="1">
+                        <button id="clearStartTime" class="timestamp-clear-btn" title="Clear start time">&times;</button>
+                    </div>
+                </div>
+                <button type="button" id="uploadSensitivityBtn" class="sensitivity-ribbon-btn" title="Open sensitivity settings">
+                    <div class="sensitivity-ribbon-left">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0 1.82-.33l-.06.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                        <span>Sensitivity Customisation</span>
+                    </div>
+                    <span class="sensitivity-ribbon-arrow">&#8250;</span>
                 </button>
-            </div>
-            <div class="column" style="position: relative;">
-                <h3>Sponsors</h3>
-                <div class="sponsor-card" onclick="window.open('https://pawshareclub.com?src=dogbarkingdetector', '_blank')">
-                                    <img src="https://images.squarespace-cdn.com/content/v1/67eb3485bcafe97633e8e38a/344372ef-2760-4bd7-a00e-191c67e64274/square+space+logo+design+%281%29.jpg?format=1500w" alt="Paw Share Club Logo" style="height: 50px; width: auto; margin-bottom: 10px; display: block; margin-left: auto; margin-right: auto;">
-                                    <p><strong>pawshareclub.com</strong></p>
-                                    <p><em>Behind every bark might be a lonely pup. (&#x1f1e6;&#x1f1fa;)</em></p>
-                                </div>
-                <p style="position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);">
-                    <a style="width:max-content;display:inline-block;" href="https://j7digital.com/contact/" target="_blank">Become a sponsor🔗
-                    </a></p>
-            </div>
-        </div>
-        <div class="collapsible-section">
-            <div class="collapsible-line" id="collapsibleLine">
-                <div class="collapsible-tab" id="collapsibleTab">
-                    <span class="tab-text">hide ▲</span>
-                </div>
-            </div>
-        </div>
-        <h2>Two ways to analyze audio</h2>
-        <div class="analysis-options">
-            <div class="option-card">
-                <h3>🎤 1. Live Microphone Recording</h3>
-                <p>Record audio in real-time from your microphone and detect dog barks as they happen.</p>
-                <div class="card-controls">
-                    <button id="loadBtn"><span class="button-text">Load Models & Setup Mic</span><div class="progress-bar"><div class="progress-fill"></div></div></button>
-                    <p id="micHelpText" style="display: none; font-size: 12px; color: #666; margin-top: 5px;">You may need to open this in a new tab in a separate browser window. It will not work in in-app browsers.</p>
-                    <button id="startStopBtn" disabled>Start Recording</button>
-                </div>
-            </div>
-            <div class="option-card">
-                <h3>📁 2. Upload Audio/Video File</h3>
-                <p>Upload an audio or video file to analyze the entire recording for dog barks.</p>
-                <div class="card-controls">
-                    <div id="dropZone" class="drop-zone">
-                        <input type="file" id="fileInput" accept="audio/*,video/*">
-                        <div class="drop-zone-content">
-                            <div class="drop-zone-icon">📁</div>
-                            <div class="drop-zone-text">Drop file here or click to browse</div>
-                            <div class="drop-zone-hint">Supports MP3, WAV, MP4, WebM, and more</div>
-                        </div>
-                    </div>
-                    <div id="fileInfo" style="display: none; margin-bottom: 10px; font-size: 14px; color: #666;"></div>
-                    <button id="loadFileModelsBtn"><span class="button-text">Load Models</span><div class="progress-bar"><div class="progress-fill"></div></div></button>
-                    <button id="processFileBtn" disabled>Start Processing</button>
+                <div class="upload-panel-actions">
+                    <button id="processFileBtn" disabled><span class="button-text">Start Processing</span><div class="progress-bar"><div class="progress-fill"></div></div></button>
                     <button id="cancelProcessBtn" style="display: none;">Cancel</button>
-                    <div id="fileProgress" class="progress-container" style="display: none;">
-                        <div class="progress-bar">
-                            <div class="progress-fill" id="fileProgressFill"></div>
-                        </div>
-                        <div id="progressText" style="margin-top: 5px; font-size: 12px; color: #666;">Processing...</div>
+                </div>
+                <div id="fileProgress" class="progress-container" style="display: none;">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="fileProgressFill"></div>
                     </div>
+                    <div id="progressText" style="margin-top: 5px; font-size: 12px; color: #666;">Processing...</div>
                 </div>
             </div>
         </div>
-        <div id="detection" class="detection-section">
-            <h2>Detection</h2>
-            <div class="sensitivity-container">
-                <label for="sensitivity">Tolerance:</label>
-                <input type="range" id="sensitivity" min="0.1" max="1.0" step="0.1" value="0.3">
-                <span id="sensitivityValue">0.3</span>
+        <div id="sensitivityModal" class="modal" style="display: none;">
+            <div class="modal-content sensitivity-modal-content">
+                <div class="sensitivity-modal-header">
+                    <h3>Sensitivity Settings</h3>
+                    <button id="sensitivityModalClose" class="upload-panel-close">&times;</button>
+                </div>
+                <p class="sensitivity-modal-desc">Audio is logged if <strong>ANY</strong> sound category below meets its sensitivity threshold. Higher settings = more sensitive and more likely to detect a bark. You can also require secondary confirmation sounds to verify ambiguous audio.</p>
+                <div id="sensitivitySliders" class="sensitivity-sliders"></div>
+                <div class="modal-buttons" style="justify-content: flex-end; gap: 10px;">
+                    <button id="resetAllSensitivity" class="modal-btn cancel-btn">Reset All</button>
+                    <button id="sensitivityModalDone" class="modal-btn confirm-btn">Done</button>
+                </div>
             </div>
-            <div id="detectionPlaceholder" class="detection-placeholder">Start recording to see real time sound recognitions</div>
-            <div id="detectionList"></div>
+        </div>
+        <div id="categoryBrowserModal" class="modal" style="display: none;">
+            <div class="modal-content category-browser-content">
+                <div class="category-browser-header">
+                    <h3>All Sound Categories</h3>
+                    <button id="categoryBrowserClose" class="upload-panel-close">&times;</button>
+                </div>
+                <input type="text" id="categorySearch" class="category-search" placeholder="Search categories...">
+                <div id="categoryCount" class="category-count"></div>
+                <div id="categoryList" class="category-list"></div>
+                <div class="modal-buttons">
+                    <button id="categoryBrowserDone" class="modal-btn confirm-btn">Done</button>
+                </div>
+            </div>
         </div>
         <div id="dogLog" class="dog-log-section">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <div style="display: flex; flex-direction: column;">
-                    <h2>Dog Log</h2>
-                    <div id="totalRecordings" style="font-size: 14px; color: #666; margin-top: 5px;">Total Recordings = 0</div>
+                    <h2>Logged Sounds</h2>
+                    <div class="log-stats-bar" style="font-size: 14px; color: #666; margin-top: 5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <span id="totalRecordings">Total Recordings = 0</span>
+                        <span class="stat-divider" style="color: #bbb;">|</span>
+                        <span id="logStartTime">Start Time = —</span>
+                        <span class="stat-divider" style="color: #bbb;">|</span>
+                        <span id="logEndTime">End Time = —</span>
+                    </div>
                 </div>
                 <div style="display: flex; gap: 5px;">
                     <button id="saveAsCsvBtn" class="icon-btn" title="Download log as CSV file">📊 CSV</button>
@@ -206,7 +228,7 @@
             <div class="donation-section">
                 <a href="https://www.paypal.com/donate/?hosted_button_id=9VFG2KJ8HW6EW" target="_blank" class="paypal-button">
                     <div class="paypal-content">
-                        <p class="donation-text">Was this helpful?<br>Let us know your thanks!</p>
+                        <p class="donation-text">Was this tool helpful?<br>Buy my dog a treat!</p>
                         <img src="PP_logo_h_150x38.png" alt="PayPal Logo" class="paypal-logo" />
                     </div>
                 </a>
@@ -218,8 +240,45 @@
     </div>
 
     <footer class="footer">
-        <div class="footer-content">
-            <span id="versionDisplay">v1.0.19</span>
+        <div class="footer-columns">
+            <div class="footer-col">
+                <h4>How it Works</h4>
+                <p>Uses the <a href="https://github.com/tensorflow/models/tree/master/research/audioset/yamnet" target="_blank">YAMNet</a> model trained on <a href="https://research.google.com/audioset/" target="_blank">AudioSet</a>, processing audio in real-time at 16kHz. Classifies 521 sound categories with focus on dog vocalizations (Bark, Howl, Growling, Whimper, etc).</p>
+                <p>Built with <a href="https://www.tensorflow.org/js" target="_blank">TensorFlow.js</a> for client-side inference &mdash; all processing happens in your browser.</p>
+            </div>
+            <div class="footer-col">
+                <h4>Open Source</h4>
+                <p>Completely open source, no server required. No data is sent anywhere &mdash; everything runs in your browser.</p>
+                <p><a href="https://github.com/jatacid/dogbarkingdetector" target="_blank" class="github-button"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg> GitHub</a></p>
+                <p>HTML5, CSS3, JavaScript, TensorFlow.js &middot; MIT License</p>
+            </div>
+            <div class="footer-col">
+                <h4>Support</h4>
+                <p>Questions, feedback, bugs or feature requests? Contact me at <a href="https://j7digital.com/" target="_blank">j7digital.com</a></p>
+                <div class="donation-section">
+                    <a href="https://www.paypal.com/donate/?hosted_button_id=9VFG2KJ8HW6EW" target="_blank" class="paypal-button">
+                        <div class="paypal-content">
+                            <p class="donation-text">Did you like this tool?<br>Donations welcome</p>
+                            <img src="PP_logo_h_150x38.png" alt="PayPal Logo" class="paypal-logo" />
+                        </div>
+                    </a>
+                </div>
+                <button id="shareAppBtn" style="padding: 6px 12px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; margin-top: 10px;">
+                    🔗 Share this app
+                </button>
+            </div>
+            <div class="footer-col">
+                <h4>Sponsors</h4>
+                <div class="sponsor-card" onclick="window.open('https://pawshareclub.com?src=dogbarkingdetector', '_blank')">
+                    <img src="https://images.squarespace-cdn.com/content/v1/67eb3485bcafe97633e8e38a/344372ef-2760-4bd7-a00e-191c67e64274/square+space+logo+design+%281%29.jpg?format=1500w" alt="Paw Share Club Logo" style="height: 40px; width: auto; margin-bottom: 8px; display: block; margin-left: auto; margin-right: auto;">
+                    <p><strong>pawshareclub.com</strong></p>
+                    <p><em>Behind every bark might be a lonely pup. (&#x1f1e6;&#x1f1fa;)</em></p>
+                </div>
+                <p><a href="https://j7digital.com/contact/" target="_blank">Become a sponsor 🔗</a></p>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <span id="versionDisplay">v1.0.20</span>
             <a href="https://j7digital.com/" target="_blank">Support & Contact</a>
             <a href="privacy-policy.html">Privacy Policy</a>
             <a href="https://github.com/jatacid/dogbarkingdetector" target="_blank"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="vertical-align: middle; margin-right: 4px;"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>GitHub</a>
@@ -227,8 +286,8 @@
     </footer>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.15.0/dist/tf-backend-wasm.js"></script>
-    <script src="libs/yamnet.js?v=1.0.19"></script>
-    <script src="app.js?v=1.0.19"></script>
+    <script src="libs/yamnet.js?v=1.0.20"></script>
+    <script src="app.js?v=1.0.20"></script>
 
 </body>
 </html>
