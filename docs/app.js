@@ -169,6 +169,7 @@ let selectedFiles = [];
 let isProcessingFile = false;
 let isMicLoading = false;
 let fileCurrentTime = 0; // Current time position in seconds during file processing
+let fileTimeAccumulatedOffset = 0; // Accumulated duration of all previously processed files
 let currentPlayingButton = null; // Track currently playing audio button
 const WINDOW_SIZE = 15360; // 0.96s at 16kHz
 const HOP_SIZE = 7680; // 0.48s at 16kHz
@@ -894,15 +895,16 @@ async function processYamnetWindow(yamnetInput) {
                     let detectionDate = null;
                     if (isProcessingFile) {
                         const anchorValue = fileStartTimeInput ? fileStartTimeInput.value : '';
+                        const totalElapsed = fileTimeAccumulatedOffset + fileCurrentTime;
                         if (anchorValue) {
-                            // Anchor time set: compute absolute time = anchor + position in file
+                            // Anchor time set: compute absolute time = anchor + accumulated offset + position in current file
                             const anchorDate = new Date(anchorValue);
-                            detectionDate = new Date(anchorDate.getTime() + fileCurrentTime * 1000);
+                            detectionDate = new Date(anchorDate.getTime() + totalElapsed * 1000);
                             timestamp = detectionDate.toLocaleTimeString();
                         } else {
-                            // No anchor: show file position as MM:SS
-                            const minutes = Math.floor(fileCurrentTime / 60);
-                            const seconds = Math.floor(fileCurrentTime % 60);
+                            // No anchor: show total elapsed position as MM:SS
+                            const minutes = Math.floor(totalElapsed / 60);
+                            const seconds = Math.floor(totalElapsed % 60);
                             timestamp = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')} (file)`;
                         }
                     } else {
@@ -2284,6 +2286,7 @@ async function processFile() {
         }
 
         const totalFiles = selectedFiles.length;
+        fileTimeAccumulatedOffset = 0;
 
         for (let fileIdx = 0; fileIdx < totalFiles; fileIdx++) {
             if (!isProcessingFile) break;
@@ -2321,6 +2324,9 @@ async function processFile() {
             updateFileProgress(10, `File ${fileIdx + 1}/${totalFiles}: Analyzing ${file.name}...`);
 
             await processAudioFile(channelData, sampleRate, totalSamples, fileIdx, totalFiles, file.name);
+
+            // Accumulate this file's duration so the next file's timestamps continue from here
+            fileTimeAccumulatedOffset += totalSamples / sampleRate;
 
             // Mark completed
             if (items[fileIdx]) {
