@@ -1,3 +1,14 @@
+// Yield to the main thread without being throttled in background tabs.
+// MessageChannel callbacks fire as macrotasks and are not subject to
+// the 1-second minimum that browsers impose on setTimeout in hidden tabs.
+function yieldToMain() {
+    return new Promise(resolve => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = resolve;
+        port2.postMessage(null);
+    });
+}
+
 let model;
 let audioContext;
 let microphone;
@@ -274,7 +285,7 @@ async function init() {
         uploadModal.style.display = 'flex';
     });
     uploadPanelClose.addEventListener('click', () => {
-        uploadModal.style.display = 'none';
+        if (!isProcessingFile) uploadModal.style.display = 'none';
     });
     uploadModal.addEventListener('click', (e) => {
         if (e.target === uploadModal && !isProcessingFile) {
@@ -298,6 +309,13 @@ async function init() {
 
     // Initialize modal event listeners
     initModalListeners();
+
+    // Warn before closing the tab while recording or file processing is active
+    window.addEventListener('beforeunload', (e) => {
+        if (isRecording || isProcessingFile) {
+            e.preventDefault();
+        }
+    });
 }
 
 async function loadModelsAndMic() {
@@ -752,10 +770,20 @@ function resampleAudio(audioData, fromRate, toRate) {
 async function processYamnetWindow(yamnetInput) {
     try {
         // Amplitude normalization (remove DC offset and normalize)
-        const mean = yamnetInput.reduce((sum, val) => sum + val, 0) / yamnetInput.length;
-        const dcRemoved = yamnetInput.map(val => val - mean);
-        const maxAbs = Math.max(...dcRemoved.map(Math.abs));
-        const normalized = maxAbs > 0 ? dcRemoved.map(val => val / maxAbs) : dcRemoved;
+        const len = yamnetInput.length;
+        let mean = 0;
+        for (let i = 0; i < len; i++) mean += yamnetInput[i];
+        mean /= len;
+
+        const normalized = new Float32Array(len);
+        let maxAbs = 0;
+        for (let i = 0; i < len; i++) {
+            normalized[i] = yamnetInput[i] - mean;
+            if (Math.abs(normalized[i]) > maxAbs) maxAbs = Math.abs(normalized[i]);
+        }
+        if (maxAbs > 0) {
+            for (let i = 0; i < len; i++) normalized[i] /= maxAbs;
+        }
 
         // Run YAMNet inference
         const yamnetTensor = tf.tensor(normalized, [WINDOW_SIZE], 'float32');
@@ -763,6 +791,7 @@ async function processYamnetWindow(yamnetInput) {
         const scores = await predictions.data();
 
         yamnetTensor.dispose();
+        predictions.dispose();
 
         // Store predictions in buffer
         predictionBuffer.push(scores);
@@ -1188,9 +1217,9 @@ function initSensitivityModal() {
     if (btn) btn.addEventListener('click', openSensitivityModal);
     if (uploadSensitivityBtn) uploadSensitivityBtn.addEventListener('click', openSensitivityModal);
 
-    closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
-    doneBtn.addEventListener('click', () => { modal.style.display = 'none'; });
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+    closeBtn.addEventListener('click', () => { if (!isProcessingFile) modal.style.display = 'none'; });
+    doneBtn.addEventListener('click', () => { if (!isProcessingFile) modal.style.display = 'none'; });
+    modal.addEventListener('click', (e) => { if (e.target === modal && !isProcessingFile) modal.style.display = 'none'; });
 
     resetAllBtn.addEventListener('click', () => {
         activeCategories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
@@ -1277,9 +1306,9 @@ function openCategoryBrowser(onDoneCallback) {
         if (onDoneCallback) onDoneCallback();
     }
 
-    closeBtn.onclick = closeBrowser;
-    doneBtn.onclick = closeBrowser;
-    browserModal.onclick = (e) => { if (e.target === browserModal) closeBrowser(); };
+    closeBtn.onclick = () => { if (!isProcessingFile) closeBrowser(); };
+    doneBtn.onclick = () => { if (!isProcessingFile) closeBrowser(); };
+    browserModal.onclick = (e) => { if (e.target === browserModal && !isProcessingFile) closeBrowser(); };
 
     browserModal.style.display = 'flex';
 }
@@ -2398,7 +2427,7 @@ async function processAudioFile(audioData, sampleRate, totalSamples, fileIdx, to
 
         await processAudioChunk(chunk, sampleRate);
 
-        await new Promise(resolve => setTimeout(resolve, 1));
+        await yieldToMain();
     }
 
     updateFileProgress(100, `${filePrefix}Complete`);
@@ -2450,6 +2479,8 @@ function resizeWaveformCanvas() {
     waveformCanvas.height = container.clientHeight;
     waveformCanvas.style.width = container.clientWidth + 'px';
     waveformCanvas.style.height = container.clientHeight + 'px';
+    // Resizing clears the canvas — redraw the idle placeholder if not recording
+    if (!isRecording) drawIdleWaveform();
 }
 
 function drawIdleWaveform() {
