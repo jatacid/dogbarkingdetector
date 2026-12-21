@@ -28,6 +28,7 @@ let waveformCtx;
 
 let waveformAnimId;
 let recordingStartTime = null;
+
 let recordingTimerInterval = null;
 let recordingElapsedOffset = 0; // accumulated seconds from previous segments
 let analyserNode = null;
@@ -181,6 +182,7 @@ let isProcessingFile = false;
 let isMicLoading = false;
 let fileCurrentTime = 0; // Current time position in seconds during file processing
 let fileTimeAccumulatedOffset = 0; // Accumulated duration of all previously processed files
+let currentProcessingFileName = null; // Filename of the file currently being processed
 let currentPlayingButton = null; // Track currently playing audio button
 const WINDOW_SIZE = 15360; // 0.96s at 16kHz
 const HOP_SIZE = 7680; // 0.48s at 16kHz
@@ -192,6 +194,8 @@ let bufferFilled = false;
 let windowPosition = 0; // Track position in the window
 let predictionBuffer = []; // Buffer to hold predictions over 0.96s period
 let predictionCount = 0; // Counter for predictions in current period
+let isYamnetBusy = false;  // Prevents concurrent YAMNet inference
+let pendingYamnetWindow = null; // Latest window queued while inference was in progress
 
 function updateProgressBar(btn, percentage) {
     const progressFill = btn.querySelector('.progress-fill');
@@ -201,14 +205,15 @@ function updateProgressBar(btn, percentage) {
 }
 
 function formatLocalDateTime(date = new Date()) {
-    const pad = (n) => String(n).padStart(2, '0');
-    const year = date.getFullYear();
-    const month = pad(date.getMonth() + 1);
-    const day = pad(date.getDate());
-    const hours = pad(date.getHours());
-    const minutes = pad(date.getMinutes());
-    const seconds = pad(date.getSeconds());
-    return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23'
+    }).formatToParts(date);
+    const get = type => parts.find(p => p.type === type)?.value ?? '00';
+    return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}`;
 }
 
 async function init() {
@@ -255,9 +260,9 @@ async function init() {
     resizeWaveformCanvas();
     window.addEventListener('resize', resizeWaveformCanvas);
     drawIdleWaveform();
-    saveAsHtmlBtn.addEventListener('click', saveAsHtml);
-    saveAsCsvBtn.addEventListener('click', saveAsCsv);
-    shareBtn.addEventListener('click', handleShareClick);
+    saveAsHtmlBtn.addEventListener('click', () => showDonationInterstitial(saveAsHtml));
+    saveAsCsvBtn.addEventListener('click', () => showDonationInterstitial(saveAsCsv));
+    shareBtn.addEventListener('click', () => showDonationInterstitial(handleShareClick));
     shareAppBtn.addEventListener('click', shareApp);
     fileInput.addEventListener('change', handleFileSelect);
     processFileBtn.addEventListener('click', processFile);
@@ -511,6 +516,8 @@ async function startRecording() {
         windowPosition = 0;
         predictionBuffer = [];
         predictionCount = 0;
+        isYamnetBusy = false;
+        pendingYamnetWindow = null;
 
         // Disable file processing and upload during live recording
         processFileBtn.disabled = true;
@@ -530,6 +537,7 @@ async function startRecording() {
 
         // Update recorder UI
         recordBtn.classList.add('active');
+        recordBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2" width="4" height="12" rx="1" fill="currentColor"/><rect x="10" y="2" width="4" height="12" rx="1" fill="currentColor"/></svg><span>Pause</span>';
         stopBtn.disabled = false;
         document.getElementById('resetBtn').disabled = false;
         recStatus.textContent = 'Recording';
@@ -573,6 +581,7 @@ function resumeRecording() {
 
     // Update recorder UI
     recordBtn.classList.add('active');
+    recordBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2" width="4" height="12" rx="1" fill="currentColor"/><rect x="10" y="2" width="4" height="12" rx="1" fill="currentColor"/></svg><span>Pause</span>';
     stopBtn.disabled = false;
     recStatus.textContent = 'Recording';
     recStatus.className = 'rec-status recording';
@@ -612,6 +621,7 @@ function stopRecording() {
 
     // Update recorder UI
     recordBtn.classList.remove('active');
+    recordBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="currentColor"/></svg><span>Record</span>';
     stopBtn.disabled = true;
     recStatus.textContent = 'Paused - press record to resume';
     recStatus.className = 'rec-status';
@@ -767,7 +777,26 @@ function resampleAudio(audioData, fromRate, toRate) {
     return resampled;
 }
 
-async function processYamnetWindow(yamnetInput) {
+function processYamnetWindow(yamnetInput) {
+    if (isYamnetBusy) {
+        // Drop the previous pending window and queue the latest one
+        pendingYamnetWindow = yamnetInput;
+        return;
+    }
+    isYamnetBusy = true;
+    _runYamnetInference(yamnetInput).finally(() => {
+        isYamnetBusy = false;
+        if (pendingYamnetWindow !== null) {
+            const next = pendingYamnetWindow;
+            pendingYamnetWindow = null;
+            processYamnetWindow(next);
+        }
+    });
+}
+
+async function _runYamnetInference(yamnetInput) {
+    let yamnetTensor = null;
+    let predictions = null;
     try {
         // Amplitude normalization (remove DC offset and normalize)
         const len = yamnetInput.length;
@@ -786,12 +815,9 @@ async function processYamnetWindow(yamnetInput) {
         }
 
         // Run YAMNet inference
-        const yamnetTensor = tf.tensor(normalized, [WINDOW_SIZE], 'float32');
-        const predictions = await model.predict(yamnetTensor);
+        yamnetTensor = tf.tensor(normalized, [WINDOW_SIZE], 'float32');
+        predictions = await model.predict(yamnetTensor);
         const scores = await predictions.data();
-
-        yamnetTensor.dispose();
-        predictions.dispose();
 
         // Store predictions in buffer
         predictionBuffer.push(scores);
@@ -940,7 +966,7 @@ async function processYamnetWindow(yamnetInput) {
                         timestamp = new Date().toLocaleTimeString();
                     }
 
-                    addToDogLog(timestamp, soundList, '', capturedAudio, 16000, detectionDate);
+                    addToDogLog(timestamp, soundList, '', capturedAudio, 16000, detectionDate, currentProcessingFileName);
                     lastLoggedDetectionTime = currentTime;
 
                     // Mark this position on the waveform spectrogram
@@ -957,10 +983,11 @@ async function processYamnetWindow(yamnetInput) {
             predictionBuffer = [];
         }
 
-        predictions.dispose();
-
     } catch (error) {
         log(`ERROR Processing YAMNet: ${error.message}`);
+    } finally {
+        if (yamnetTensor) yamnetTensor.dispose();
+        if (predictions) predictions.dispose();
     }
 }
 
@@ -1374,17 +1401,49 @@ function updateDetectionList(topClasses) {
 }
 
 function addPlaceholderEntries() {
-    for (let i = 0; i < 1; i++) {
+    const examples = [
+        { ts: '17th Dec 2026, 1:11:34pm', sound: 'Dog (53.4%), Domestic animals, pets (52.8%), Animal (51.4%), Bow-wow (24.9%), Bark (20.6%), Yip (14.0%), Canidae, dogs, wolves (13.2%), Whimper (dog) (11.8%), Howl (2.4%), Growling (1.5%)' },
+        { ts: '17th Dec 2026, 1:11:36pm', sound: 'Dog (67.3%), Domestic animals, pets (66.2%), Animal (63.2%), Bow-wow (49.6%), Yip (28.7%), Bark (21.3%), Whimper (dog) (17.0%), Canidae, dogs, wolves (7.2%)' },
+        { ts: '17th Dec 2026, 1:11:37pm', sound: 'Animal (97.8%), Domestic animals, pets (93.2%), Dog (92.2%), Bark (46.3%), Bow-wow (42.6%), Canidae, dogs, wolves (31.0%), Yip (29.9%), Whimper (dog) (14.2%), Howl (4.8%), Growling (4.2%)' },
+        { ts: '17th Dec 2026, 1:11:40pm', sound: 'Animal (49.7%), Domestic animals, pets (49.0%), Dog (48.5%), Bow-wow (29.3%), Yip (21.8%), Bark (13.7%), Whimper (dog) (12.1%), Canidae, dogs, wolves (9.7%)' },
+    ];
+
+    examples.forEach(ex => {
         const row = document.createElement('tr');
         row.className = 'placeholder-row';
-        row.innerHTML = `
-            <td>—</td>
-            <td>Waiting for detection...</td>
-            <td>—</td>
-            <td>—</td>
-        `;
+        row.style.opacity = '0.4';
+
+        const tsCell = document.createElement('td');
+        tsCell.textContent = ex.ts;
+
+        const soundCell = document.createElement('td');
+        soundCell.textContent = ex.sound;
+
+        const playCell = document.createElement('td');
+        const playBtn = document.createElement('button');
+        playBtn.innerHTML = '▶';
+        playBtn.className = 'play-btn';
+        playBtn.disabled = true;
+        playCell.appendChild(playBtn);
+
+        const deleteCell = document.createElement('td');
+        const deleteBtn = document.createElement('button');
+        deleteBtn.innerHTML = '×';
+        deleteBtn.className = 'delete-btn';
+        deleteBtn.disabled = true;
+        deleteCell.appendChild(deleteBtn);
+
+        row.appendChild(tsCell);
+        row.appendChild(soundCell);
+        row.appendChild(playCell);
+        row.appendChild(deleteCell);
         dogLogBody.appendChild(row);
-    }
+    });
+
+    // Show example stats
+    totalRecordingsDisplay.textContent = `Total Recordings = ${examples.length}`;
+    logStartTimeDisplay.textContent = `Start Time = 17 Dec 2026, 1:11:34pm`;
+    logEndTimeDisplay.textContent = `End Time = 17 Dec 2026, 1:11:40pm`;
 }
 
 // Placeholder entries are now added inside init
@@ -1407,20 +1466,41 @@ function deleteRow(row) {
     updateLogSessionTimes();
 }
 
-function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate, detectionDate) {
+function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate, detectionDate, sourceFileName) {
     // Remove placeholder rows when first real entry is added
     const placeholders = dogLogBody.querySelectorAll('.placeholder-row');
     placeholders.forEach(placeholder => placeholder.remove());
 
+    // Encode audio immediately as a compact WAV Uint8Array and release the Float32Array.
+    // This halves per-recording memory (16-bit PCM vs 32-bit float) and lets the
+    // original buffer be garbage-collected rather than accumulating for the whole session.
+    let audioWav = null;
+    if (audioData && sampleRate) {
+        const pcm = new Int16Array(audioData.length);
+        const maxAmp = audioData.reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
+        for (let i = 0; i < audioData.length; i++) {
+            pcm[i] = Math.max(-32768, Math.min(32767, (audioData[i] / maxAmp) * 32768));
+        }
+        audioWav = createWAVBuffer(pcm, sampleRate);
+    }
+
     const row = document.createElement('tr');
     const now = detectionDate || new Date();
-    const day = now.getDate();
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const month = monthNames[now.getMonth()];
-    const year = now.getFullYear();
-    const hours = now.getHours();
-    const minutes = now.getMinutes().toString().padStart(2, '0');
-    const seconds = now.getSeconds().toString().padStart(2, '0');
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const dtParts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric', month: 'numeric', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23'
+    }).formatToParts(now);
+    const getPart = type => { const p = dtParts.find(x => x.type === type); return p ? parseInt(p.value) : 0; };
+    const day = getPart('day');
+    const month = monthNames[getPart('month') - 1];
+    const year = getPart('year');
+    const hours = getPart('hour');
+    const minutes = String(getPart('minute')).padStart(2, '0');
+    const seconds = String(getPart('second')).padStart(2, '0');
     const ampm = hours >= 12 ? 'pm' : 'am';
     const displayHours = hours % 12 || 12;
 
@@ -1446,7 +1526,7 @@ function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate, de
             currentPlayingButton.innerHTML = '▶';
         }
         currentPlayingButton = playButton;
-        playAudio(audioData, sampleRate);
+        playAudioWav(audioWav);
     });
 
     const deleteButton = document.createElement('button');
@@ -1456,8 +1536,11 @@ function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate, de
         deleteRow(row);
     });
 
+    const fileLabel = sourceFileName
+        ? `<span class="log-source-file">${sourceFileName}</span>`
+        : '';
     row.innerHTML = `
-        <td>${formattedTimestamp}</td>
+        <td>${formattedTimestamp}${fileLabel}</td>
         <td>${soundName}</td>
     `;
     const playCell = document.createElement('td');
@@ -1468,9 +1551,8 @@ function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate, de
     deleteCell.appendChild(deleteButton);
     row.appendChild(deleteCell);
 
-    // Store audio data on the row for saving
-    row.audioData = audioData;
-    row.sampleRate = sampleRate;
+    // Store pre-encoded WAV bytes on the row for saving/export
+    row.audioWav = audioWav;
     row.soundName = soundName;
     row.timestamp = formattedTimestamp;
     row.detectionDate = now;
@@ -1608,6 +1690,31 @@ async function playAudio(audioData, sampleRate) {
                 currentPlayingButton = null;
             }
             log(`ERROR: Audio element error - ${error.message || 'Unknown error'}`);
+            URL.revokeObjectURL(audioUrl);
+        };
+    } catch (error) {
+        log(`ERROR: Creating audio failed - ${error.message}`);
+    }
+}
+
+function playAudioWav(wavData) {
+    if (!wavData) return;
+    try {
+        const blob = new Blob([wavData], { type: 'audio/wav' });
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        audio.volume = 1.0;
+        audio.oncanplay = () => {
+            audio.play().then(() => {
+                if (currentPlayingButton) currentPlayingButton.innerHTML = '⏸';
+            }).catch(err => { log(`ERROR: Audio playback failed - ${err.message}`); });
+        };
+        audio.onended = () => {
+            if (currentPlayingButton) { currentPlayingButton.innerHTML = '▶'; currentPlayingButton = null; }
+            URL.revokeObjectURL(audioUrl);
+        };
+        audio.onerror = () => {
+            if (currentPlayingButton) { currentPlayingButton.innerHTML = '▶'; currentPlayingButton = null; }
             URL.revokeObjectURL(audioUrl);
         };
     } catch (error) {
@@ -1756,14 +1863,8 @@ function generateHtmlBlob() {
 `;
 
     rows.forEach((row, index) => {
-        if (row.audioData && row.sampleRate) {
-            // Convert audio data to base64 WAV
-            const pcmData = new Int16Array(row.audioData.length);
-            for (let i = 0; i < row.audioData.length; i++) {
-                pcmData[i] = Math.max(-32768, Math.min(32767, row.audioData[i] * 32768));
-            }
-            const wavBuffer = createWAVBuffer(pcmData, row.sampleRate);
-            const base64Wav = btoa(String.fromCharCode(...wavBuffer));
+        if (row.audioWav) {
+            const base64Wav = btoa(String.fromCharCode(...row.audioWav));
 
             htmlContent += `
             <tr>
@@ -2110,19 +2211,29 @@ function handleFileSelect(event) {
 }
 
 function addFiles(files) {
-    const validTypes = ['audio/', 'video/'];
-    const maxSize = 100 * 1024 * 1024;
-    let rejected = 0;
+    const supportedVideoTypes = ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime'];
+    let rejectedFormat = 0;
+    let rejectedType = 0;
 
     for (const file of files) {
-        const isValidType = validTypes.some(type => file.type.startsWith(type));
-        if (!isValidType) { rejected++; continue; }
-        if (file.size > maxSize) { rejected++; continue; }
-        selectedFiles.push(file);
+        if (file.type.startsWith('audio/')) {
+            selectedFiles.push(file);
+        } else if (file.type.startsWith('video/')) {
+            if (supportedVideoTypes.includes(file.type)) {
+                selectedFiles.push(file);
+            } else {
+                rejectedFormat++;
+            }
+        } else {
+            rejectedType++;
+        }
     }
 
-    if (rejected > 0) {
-        showToast(`${rejected} file(s) skipped (invalid type or >100MB).`);
+    if (rejectedFormat > 0) {
+        showToast(`${rejectedFormat} video file(s) skipped - unsupported format. Use MP4 or WebM.`);
+    }
+    if (rejectedType > 0) {
+        showToast(`${rejectedType} file(s) skipped - not an audio or video file.`);
     }
 
     renderFileList();
@@ -2139,6 +2250,22 @@ function renderFileList() {
     fileListEl.style.display = 'flex';
     fileListEl.innerHTML = '';
 
+    if (selectedFiles.length > 1) {
+        const header = document.createElement('div');
+        header.className = 'file-list-header';
+        header.innerHTML = `<span class="file-list-count">${selectedFiles.length} files selected</span>`;
+        const clearAllBtn = document.createElement('button');
+        clearAllBtn.className = 'file-clear-all';
+        clearAllBtn.textContent = 'Clear All';
+        clearAllBtn.addEventListener('click', () => {
+            selectedFiles.length = 0;
+            renderFileList();
+            updateProcessButtonState();
+        });
+        header.appendChild(clearAllBtn);
+        fileListEl.appendChild(header);
+    }
+
     selectedFiles.forEach((file, index) => {
         const item = document.createElement('div');
         item.className = 'file-list-item';
@@ -2146,12 +2273,15 @@ function renderFileList() {
         item.dataset.index = index;
 
         const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+        const isLarge = file.size > 100 * 1024 * 1024;
+        const sizeStyle = isLarge ? ' style="color:#e05555;"' : '';
+        const sizeTitle = isLarge ? ' title="Large file - may slow down your browser"' : '';
 
         item.innerHTML = `
             <span class="drag-handle">⠿</span>
             <span class="file-index">${index + 1}.</span>
             <span class="file-name" title="${file.name}">${file.name}</span>
-            <span class="file-size">${sizeMB} MB</span>
+            <span class="file-size"${sizeStyle}${sizeTitle}>${sizeMB} MB</span>
             <span class="file-status"></span>
         `;
 
@@ -2338,31 +2468,47 @@ async function processFile() {
                 }
             });
 
-            updateFileProgress(0, `File ${fileIdx + 1}/${totalFiles}: Decoding ${file.name}...`);
+            try {
+                updateFileProgress(0, `File ${fileIdx + 1}/${totalFiles}: Decoding ${file.name}...`);
 
-            const decodeCtx = new (window.AudioContext || window.webkitAudioContext)();
-            const arrayBuffer = await file.arrayBuffer();
-            const audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
+                const decodeCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const arrayBuffer = await file.arrayBuffer();
+                const audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
 
-            const channelData = audioBuffer.getChannelData(0);
-            const sampleRate = audioBuffer.sampleRate;
-            const totalSamples = channelData.length;
+                const channelData = audioBuffer.getChannelData(0);
+                const sampleRate = audioBuffer.sampleRate;
+                const totalSamples = channelData.length;
 
-            log(`Processing file ${fileIdx + 1}/${totalFiles}: ${file.name}, duration: ${(totalSamples / sampleRate).toFixed(1)}s`);
+                log(`Processing file ${fileIdx + 1}/${totalFiles}: ${file.name}, duration: ${(totalSamples / sampleRate).toFixed(1)}s`);
 
-            updateFileProgress(10, `File ${fileIdx + 1}/${totalFiles}: Analyzing ${file.name}...`);
+                updateFileProgress(10, `File ${fileIdx + 1}/${totalFiles}: Analyzing ${file.name}...`);
 
-            await processAudioFile(channelData, sampleRate, totalSamples, fileIdx, totalFiles, file.name);
+                currentProcessingFileName = totalFiles > 1 ? file.name : null;
+                await processAudioFile(channelData, sampleRate, totalSamples, fileIdx, totalFiles, file.name);
 
-            // Accumulate this file's duration so the next file's timestamps continue from here
-            fileTimeAccumulatedOffset += totalSamples / sampleRate;
+                // Accumulate this file's duration so the next file's timestamps continue from here
+                fileTimeAccumulatedOffset += totalSamples / sampleRate;
 
-            // Mark completed
-            if (items[fileIdx]) {
-                items[fileIdx].classList.remove('processing');
-                items[fileIdx].classList.add('completed');
-                const statusEl = items[fileIdx].querySelector('.file-status');
-                if (statusEl) statusEl.textContent = '✓';
+                // Mark completed
+                if (items[fileIdx]) {
+                    items[fileIdx].classList.remove('processing');
+                    items[fileIdx].classList.add('completed');
+                    const statusEl = items[fileIdx].querySelector('.file-status');
+                    if (statusEl) statusEl.textContent = '✓';
+                }
+            } catch (fileError) {
+                const isDecodeError = fileError instanceof DOMException || fileError.name === 'EncodingError' || fileError.name === 'NotSupportedError';
+                const reason = isDecodeError
+                    ? `format not supported by your browser - try MP4 or WebM`
+                    : fileError.message;
+                log(`Skipped ${file.name}: ${reason}`);
+                showToast(`Skipped "${file.name}" - ${reason}.`);
+                if (items[fileIdx]) {
+                    items[fileIdx].classList.remove('processing');
+                    items[fileIdx].classList.add('file-error');
+                    const statusEl = items[fileIdx].querySelector('.file-status');
+                    if (statusEl) statusEl.textContent = '✗';
+                }
             }
         }
 
@@ -2371,8 +2517,16 @@ async function processFile() {
         processFileBtn.querySelector('.button-text').textContent = `Start Processing (${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''})`;
         cancelProcessBtn.style.display = 'none';
         isProcessingFile = false;
+        document.getElementById('resetBtn').disabled = false;
 
+        currentProcessingFileName = null;
         showToast('All files processed!');
+
+        if (totalFiles > 1) {
+            uploadModal.style.display = 'none';
+            const dogLog = document.getElementById('dogLog');
+            if (dogLog) dogLog.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
 
     } catch (error) {
         log(`File processing error: ${error.message}`);
@@ -2433,7 +2587,36 @@ async function processAudioFile(audioData, sampleRate, totalSamples, fileIdx, to
     updateFileProgress(100, `${filePrefix}Complete`);
 }
 
+let _donationInterstitialCallback = null;
+
+function showDonationInterstitial(callback) {
+    _donationInterstitialCallback = callback;
+    document.getElementById('donationInterstitialModal').style.display = 'flex';
+}
+
+function hideDonationInterstitial() {
+    document.getElementById('donationInterstitialModal').style.display = 'none';
+}
+
 function initModalListeners() {
+    const donationContinueBtn = document.getElementById('donationInterstitialContinue');
+    if (donationContinueBtn) {
+        donationContinueBtn.addEventListener('click', () => {
+            hideDonationInterstitial();
+            if (_donationInterstitialCallback) {
+                _donationInterstitialCallback();
+                _donationInterstitialCallback = null;
+            }
+        });
+    }
+
+    const donationModal = document.getElementById('donationInterstitialModal');
+    if (donationModal) {
+        donationModal.addEventListener('click', function(e) {
+            if (e.target === donationModal) hideDonationInterstitial();
+        });
+    }
+
     const shareCancelBtn = document.getElementById('shareCancelBtn');
     const shareConfirmBtn = document.getElementById('shareConfirmBtn');
     const shareCloseBtn = document.getElementById('shareCloseBtn');
@@ -2566,7 +2749,7 @@ function drawIdleWaveform() {
         const screenX = Math.floor(pos * w);
 
         // Thin vertical line
-        waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.7)';
+        waveformCtx.strokeStyle = 'rgba(220, 53, 69, 0.75)';
         waveformCtx.lineWidth = 1;
         waveformCtx.beginPath();
         waveformCtx.moveTo(screenX, 0);
@@ -2576,7 +2759,7 @@ function drawIdleWaveform() {
         // Tick/check icon at top
         const tickY = 18;
         const tickSize = 5;
-        waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.9)';
+        waveformCtx.strokeStyle = 'rgba(220, 53, 69, 0.95)';
         waveformCtx.lineWidth = 2;
         waveformCtx.lineCap = 'round';
         waveformCtx.beginPath();
@@ -2587,7 +2770,7 @@ function drawIdleWaveform() {
 
         // "Bark recorded!" label next to tick
         waveformCtx.font = '9px system-ui, sans-serif';
-        waveformCtx.fillStyle = 'rgba(0, 255, 100, 0.9)';
+        waveformCtx.fillStyle = 'rgba(220, 53, 69, 0.95)';
         waveformCtx.fillText('Bark recorded!', screenX + tickSize + 4, tickY + 4);
     }
     waveformCtx.restore();
@@ -2766,7 +2949,7 @@ function startWaveformAnimation() {
                 }
 
                 // Draw thin vertical line
-                waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.7)';
+                waveformCtx.strokeStyle = 'rgba(220, 53, 69, 0.75)';
                 waveformCtx.lineWidth = 1;
                 waveformCtx.beginPath();
                 waveformCtx.moveTo(screenX, 0);
@@ -2776,7 +2959,7 @@ function startWaveformAnimation() {
                 // Draw tick/check icon at top
                 const tickY = 8;
                 const tickSize = 5;
-                waveformCtx.strokeStyle = 'rgba(0, 255, 100, 0.9)';
+                waveformCtx.strokeStyle = 'rgba(220, 53, 69, 0.95)';
                 waveformCtx.lineWidth = 2;
                 waveformCtx.lineCap = 'round';
                 waveformCtx.beginPath();

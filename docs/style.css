@@ -1,5 +1,29 @@
 *{box-sizing: border-box;}
 
+/* ===== Theme Toggle Button ===== */
+.theme-toggle-btn {
+    background: none;
+    border: 1px solid #555;
+    border-radius: 20px;
+    padding: 4px 10px;
+    cursor: pointer;
+    font-size: 14px;
+    color: #ccc;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.2s, border-color 0.2s;
+    margin: 0;
+    min-width: auto;
+    line-height: 1.4;
+}
+
+.theme-toggle-btn:hover {
+    background: rgba(255,255,255,0.1);
+    border-color: #aaa;
+    color: #fff;
+}
+
 body {
     font-family: Arial, sans-serif;
     background-color: #ffffff;
@@ -9,8 +33,8 @@ body {
 }
 
 .header {
-    background-color: #f8f8f8;
-    color: #000000;
+    background-color: #1a1a2e;
+    color: #e0e0f0;
     padding: 20px;
     text-align: center;
     width: 100%;
@@ -19,7 +43,7 @@ body {
 .header h1 {
     margin: 0;
     font-size: 2.5rem;
-    color: #000000;
+    color: #e0e0f0;
 }
 
 a {
@@ -213,12 +237,12 @@ h2 {
 /* detection-section removed - detections now live inside waveform panel */
 
 .upload-control-btn {
-    width: 38px;
-    height: 38px;
+    width: 42px;
+    height: 42px;
     border-radius: 50%;
-    border: none;
-    background: #333;
-    color: #ccc;
+    border: 1px solid #555;
+    background: #252535;
+    color: #aaa;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -226,17 +250,30 @@ h2 {
     padding: 0;
     margin-left: 8px;
     flex-shrink: 0;
-    transition: background 0.15s ease, color 0.15s ease;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .upload-control-btn:hover:not(:disabled) {
-    background: #444;
+    background: #333;
     color: #fff;
+    border-color: #888;
 }
 
 .upload-control-btn:disabled {
     opacity: 0.3;
     cursor: not-allowed;
+}
+
+#uploadToggleBtn {
+    background: #1565c0;
+    border-color: #1976d2;
+    color: #fff;
+}
+
+#uploadToggleBtn:hover:not(:disabled) {
+    background: #1976d2;
+    border-color: #42a5f5;
+    color: #fff;
 }
 
 .controls {
@@ -342,6 +379,30 @@ h2 {
     overflow-y: auto;
 }
 
+.file-list-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px;
+    font-size: 12px;
+    color: #666;
+}
+
+.file-clear-all {
+    background: none;
+    border: none;
+    color: #c0392b;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 3px;
+    transition: background-color 0.15s ease;
+}
+
+.file-clear-all:hover {
+    background-color: #fdecea;
+}
+
 .file-list-item {
     display: flex;
     align-items: center;
@@ -426,17 +487,22 @@ h2 {
     border-color: #4CAF50;
 }
 
+.file-list-item.file-error {
+    background-color: #fdecea;
+    border-color: #e05555;
+}
+
 /* Recorder widget */
 .recorder-widget {
     display: flex;
     flex-direction: column;
     gap: 0;
     border: 1px solid #ddd;
-    border-radius: 6px;
+    border-radius: 6px 6px 0 0;
     overflow: hidden;
     background: #1a1a2e;
     margin-top: 20px;
-    margin-bottom: 20px;
+    margin-bottom: 0;
 }
 
 .waveform-container {
@@ -444,7 +510,7 @@ h2 {
     width: 100%;
     height: 500px;
     flex: 1;
-    background: #0a0a14;
+    background: #1a1a2e;
 }
 
 .waveform-container canvas {
@@ -461,9 +527,10 @@ h2 {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 12px;
+    padding: 14px 16px;
     background: #111;
-    border-top: 1px solid #333;
+    border-bottom: 1px solid #333;
+    min-height: 72px;
 }
 
 .recorder-buttons {
@@ -473,34 +540,44 @@ h2 {
 }
 
 .rec-btn {
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    border: none;
-    background: #333;
-    color: #dc3545;
+    height: 48px;
+    border-radius: 24px;
+    border: 2px solid #c0392b;
+    background: #dc3545;
+    color: #fff;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0;
+    padding: 0 20px;
+    gap: 8px;
     margin: 0;
-    transition: background 0.15s ease;
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+    box-shadow: 0 2px 8px rgba(220, 53, 69, 0.4);
 }
 
 .rec-btn:hover {
-    background: #444;
+    background: #c82333;
+    box-shadow: 0 3px 12px rgba(220, 53, 69, 0.6);
+    transform: translateY(-1px);
 }
 
 .rec-btn.active {
     background: #dc3545;
     color: #fff;
+    border-color: #ff6b7a;
     animation: rec-pulse 1.5s ease-in-out infinite;
 }
 
 .rec-btn:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
 }
 
 @keyframes rec-pulse {
@@ -509,36 +586,44 @@ h2 {
 }
 
 .stop-rec-btn {
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
-    border: none;
-    background: #333;
-    color: #ccc;
+    border: 2px solid #555;
+    background: #252535;
+    color: #666;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
     margin: 0;
-    transition: background 0.15s ease;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.stop-rec-btn:not(:disabled) {
+    border-color: #aaa;
+    color: #ddd;
+    background: #2a2a3a;
 }
 
 .stop-rec-btn:hover:not(:disabled) {
-    background: #444;
+    background: #3a3a50;
+    border-color: #fff;
     color: #fff;
 }
 
 .stop-rec-btn:disabled {
-    opacity: 0.3;
+    opacity: 0.45;
     cursor: not-allowed;
-    background: #333;
+    background: #252535;
+    border-color: #555;
 }
 
 
 .rec-status {
-    color: #999;
-    font-size: 13px;
+    color: #bbb;
+    font-size: 14px;
     flex-shrink: 0;
 }
 
@@ -566,8 +651,8 @@ h2 {
 
 .rec-elapsed {
     font-family: 'Courier New', monospace;
-    font-size: 16px;
-    color: #ccc;
+    font-size: 17px;
+    color: #ddd;
     min-width: 70px;
     text-align: right;
 }
@@ -1348,11 +1433,12 @@ button.loading::after {
 }
 
 .dog-log-section, .log-section, .debug-log-section {
-    margin: 30px 0;
+    margin: 0 0 30px 0;
     text-align: left;
     background-color: #ffffff;
     border: 1px solid #ddd;
-    border-radius: 4px;
+    border-top: none;
+    border-radius: 0 0 4px 4px;
     padding: 20px;
     max-width: 100%;
     box-sizing: border-box;
@@ -1501,6 +1587,16 @@ button.loading::after {
 .delete-btn:hover {
     color: white;
     background-color: #666666;
+}
+
+.log-source-file {
+    display: block;
+    font-size: 10px;
+    color: #aaa;
+    font-weight: normal;
+    word-break: break-all;
+    margin-top: 3px;
+    line-height: 1.3;
 }
 
 .icon-btn {
@@ -1872,6 +1968,72 @@ button.loading::after {
     background-color: #0056b3;
 }
 
+/* Donation interstitial modal */
+.donation-interstitial-content {
+    max-width: 420px;
+    text-align: center;
+    padding: 32px 28px 24px;
+}
+
+.donation-interstitial-header {
+    margin-bottom: 16px;
+}
+
+.donation-interstitial-icon {
+    font-size: 40px;
+    display: block;
+    margin-bottom: 10px;
+}
+
+.donation-interstitial-content h3 {
+    margin: 0;
+    font-size: 1.3rem;
+    color: #111;
+}
+
+.donation-interstitial-lead {
+    font-size: 15px;
+    color: #333;
+    margin-bottom: 8px;
+    line-height: 1.5;
+}
+
+.donation-interstitial-sub {
+    font-size: 13px;
+    color: #666;
+    margin-bottom: 20px;
+    line-height: 1.5;
+}
+
+.donation-interstitial-paypal {
+    display: block;
+    margin: 0 auto 20px;
+    border: 2px solid #90caf9;
+    border-radius: 10px;
+}
+
+.donation-interstitial-skip {
+    margin-top: 4px;
+}
+
+.donation-skip-btn {
+    background: none;
+    border: none;
+    color: #999;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 6px 10px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    transition: color 0.15s ease;
+    margin: 0;
+}
+
+.donation-skip-btn:hover {
+    background: none;
+    color: #555;
+}
+
 
 
 
@@ -1940,4 +2102,396 @@ button.loading::after {
     }
 
 
+}
+
+/* ===== Color Scheme Hints ===== */
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"]  { color-scheme: dark; }
+
+
+/* ===== Dark Mode ===== */
+
+[data-theme="dark"] body {
+    background-color: #111118;
+    color: #e0e0f0;
+}
+
+/* Header goes LIGHT in dark mode */
+[data-theme="dark"] .header {
+    background-color: #ffffff;
+    color: #000000;
+}
+
+[data-theme="dark"] .header h1 {
+    color: #000000;
+}
+
+[data-theme="dark"] .container {
+    background-color: #111118;
+}
+
+[data-theme="dark"] .description {
+    color: #bbb;
+}
+
+[data-theme="dark"] .instructions-panel {
+    background: #0d1f35;
+    border-color: #1e3558;
+    color: #9ec5e8;
+}
+
+[data-theme="dark"] .instructions-header {
+    color: #7ab3d8;
+}
+
+[data-theme="dark"] .instructions-header svg {
+    color: #5ba3d8;
+}
+
+[data-theme="dark"] h2 {
+    color: #e0e0f0;
+}
+
+[data-theme="dark"] .controls {
+    background-color: #1a1a2e;
+    border-bottom-color: #333;
+}
+
+/* Recorder controls go LIGHT in dark mode */
+[data-theme="dark"] .recorder-controls {
+    background: #f4f4f8;
+    border-bottom-color: #e0e0ea;
+}
+
+[data-theme="dark"] .rec-status {
+    color: #555;
+}
+
+[data-theme="dark"] .rec-status.recording {
+    color: #dc3545;
+}
+
+[data-theme="dark"] .rec-status.loading {
+    color: #c47d00;
+}
+
+[data-theme="dark"] .rec-time-label {
+    color: #888;
+}
+
+[data-theme="dark"] .rec-elapsed {
+    color: #333;
+}
+
+[data-theme="dark"] .rec-elapsed.active {
+    color: #000;
+}
+
+[data-theme="dark"] .stop-rec-btn:not(:disabled) {
+    background: #e4e4ee;
+    border-color: #bbb;
+    color: #333;
+}
+
+[data-theme="dark"] .stop-rec-btn:hover:not(:disabled) {
+    background: #d4d4e4;
+    border-color: #888;
+    color: #000;
+}
+
+[data-theme="dark"] .stop-rec-btn:disabled {
+    background: #ebebf5;
+    border-color: #ccc;
+}
+
+[data-theme="dark"] .upload-control-btn {
+    background: #e4e4ee;
+    border-color: #bbb;
+    color: #555;
+}
+
+[data-theme="dark"] .upload-control-btn:hover:not(:disabled) {
+    background: #d4d4e4;
+    border-color: #888;
+    color: #000;
+}
+
+[data-theme="dark"] #uploadToggleBtn {
+    background: #1565c0;
+    border-color: #1976d2;
+    color: #fff;
+}
+
+[data-theme="dark"] #uploadToggleBtn:hover:not(:disabled) {
+    background: #1976d2;
+    border-color: #42a5f5;
+    color: #fff;
+}
+
+[data-theme="dark"] .rec-progress-bar {
+    background: #eeeef8;
+    border-top-color: #e0e0ea;
+}
+
+[data-theme="dark"] .rec-progress-track {
+    background: #c8c8d8;
+}
+
+[data-theme="dark"] .audio-placeholder,
+[data-theme="dark"] .detection-placeholder {
+    background-color: #1a1a2e;
+    border-color: #333;
+    color: #999;
+}
+
+[data-theme="dark"] .dog-log-section,
+[data-theme="dark"] .log-section,
+[data-theme="dark"] .debug-log-section {
+    background-color: #1a1a2e;
+    border-color: #333;
+}
+
+[data-theme="dark"] #debugLogContainer {
+    background: #0f0f1a;
+    border-color: #333;
+    color: #ccc;
+}
+
+[data-theme="dark"] .log-stats-bar {
+    color: #999 !important;
+}
+
+[data-theme="dark"] .log-stats-bar .stat-divider {
+    color: #555 !important;
+}
+
+[data-theme="dark"] #dogLogTable {
+    background-color: #1a1a2e;
+    color: #e0e0f0;
+}
+
+[data-theme="dark"] #dogLogTable th,
+[data-theme="dark"] #dogLogTable td {
+    border-bottom-color: #333;
+}
+
+[data-theme="dark"] #dogLogTable th {
+    background-color: #252535;
+    color: #e0e0f0;
+}
+
+[data-theme="dark"] #dogLogTable tbody tr:nth-child(even) {
+    background-color: #191928;
+}
+
+[data-theme="dark"] #dogLogTable tbody tr:hover {
+    background-color: #2e2e4a;
+}
+
+[data-theme="dark"] .placeholder-row,
+[data-theme="dark"] .placeholder-row td {
+    color: #aaa;
+}
+
+[data-theme="dark"] .icon-btn {
+    background-color: #252535 !important;
+    color: #ccc !important;
+    border-color: #444 !important;
+}
+
+[data-theme="dark"] .icon-btn:hover {
+    background-color: #333350 !important;
+    border-color: #777 !important;
+    color: #fff !important;
+}
+
+[data-theme="dark"] .modal-content {
+    background-color: #1a1a2e;
+    color: #e0e0f0;
+}
+
+[data-theme="dark"] .modal-content h3 {
+    color: #e0e0f0;
+}
+
+[data-theme="dark"] .modal-content p {
+    color: #ccc;
+}
+
+[data-theme="dark"] .sensitivity-modal-header h3,
+[data-theme="dark"] .upload-panel-header h3,
+[data-theme="dark"] .category-browser-header h3 {
+    color: #e0e0f0;
+}
+
+[data-theme="dark"] .sensitivity-modal-desc {
+    color: #aaa;
+}
+
+[data-theme="dark"] .sensitivity-card {
+    background: #1f1f35;
+    border-color: #333;
+}
+
+[data-theme="dark"] .sensitivity-card.has-confirmation {
+    background: #1a2545;
+}
+
+[data-theme="dark"] .sensitivity-slider-row .slider-label {
+    color: #ccc;
+}
+
+[data-theme="dark"] .sensitivity-slider-row .slider-value {
+    color: #ccc;
+}
+
+[data-theme="dark"] .sensitivity-or-divider::before {
+    background: #333;
+}
+
+[data-theme="dark"] .sensitivity-or-divider span {
+    background: #1a1a2e;
+    color: #888;
+    border-color: #444;
+}
+
+[data-theme="dark"] .confirmation-body {
+    background: #1f1f35;
+    border-color: #333;
+}
+
+[data-theme="dark"] .confirmation-hint {
+    color: #aaa;
+}
+
+[data-theme="dark"] .confirmation-add-select {
+    background: #252535;
+    color: #bbb;
+    border-color: #555;
+}
+
+[data-theme="dark"] .sensitivity-ribbon-btn {
+    background-color: #252535;
+    color: #ccc;
+    border-color: #444;
+}
+
+[data-theme="dark"] .sensitivity-ribbon-btn:hover {
+    background-color: #2e2e4a;
+    border-color: #666;
+    color: #fff;
+}
+
+[data-theme="dark"] .sensitivity-ribbon-left svg {
+    color: #aaa;
+}
+
+[data-theme="dark"] .drop-zone {
+    background-color: #1a1a2e;
+    border-color: #444;
+}
+
+[data-theme="dark"] .drop-zone-text {
+    color: #ccc;
+}
+
+[data-theme="dark"] .drop-zone-hint {
+    color: #888;
+}
+
+[data-theme="dark"] .file-list-item {
+    background-color: #252535;
+    border-color: #444;
+    color: #ccc;
+}
+
+[data-theme="dark"] .timestamp-setting {
+    background: #252535;
+    border-color: #444;
+}
+
+[data-theme="dark"] .timestamp-label {
+    color: #ccc;
+}
+
+[data-theme="dark"] .timestamp-hint {
+    color: #888;
+}
+
+[data-theme="dark"] .timestamp-input-row input[type="datetime-local"] {
+    background: #1a1a2e;
+    border-color: #555;
+    color: #ccc;
+}
+
+[data-theme="dark"] .upload-panel-close {
+    color: #aaa;
+}
+
+[data-theme="dark"] .category-search {
+    background: #252535;
+    border-color: #444;
+    color: #e0e0f0;
+}
+
+[data-theme="dark"] .category-list-item:hover {
+    background: #252535;
+}
+
+[data-theme="dark"] .category-list-item.checked {
+    background: #1a2e1a;
+}
+
+[data-theme="dark"] .category-count {
+    color: #999;
+}
+
+/* Footer goes LIGHT in dark mode */
+[data-theme="dark"] .footer {
+    background-color: #f4f4f8;
+    color: #333;
+}
+
+[data-theme="dark"] .footer-col h4 {
+    color: #111;
+    border-bottom-color: #ccc;
+}
+
+[data-theme="dark"] .footer-col p {
+    color: #444;
+}
+
+[data-theme="dark"] .donation-text {
+    color: #003087 !important;
+}
+
+[data-theme="dark"] .footer a {
+    color: #1565c0;
+}
+
+[data-theme="dark"] .footer a:hover {
+    color: #000;
+}
+
+[data-theme="dark"] .footer-bottom {
+    border-top-color: #ccc;
+}
+
+[data-theme="dark"] .footer-col .github-button {
+    background: #fff !important;
+    color: #000 !important;
+    border-color: #ccc !important;
+}
+
+[data-theme="dark"] .footer-col .github-button svg {
+    fill: #000;
+}
+
+[data-theme="dark"] .footer-col .sponsor-card {
+    background: #fff;
+    border-color: #ddd;
+}
+
+[data-theme="dark"] .footer-col .sponsor-card p {
+    color: #444;
 }
