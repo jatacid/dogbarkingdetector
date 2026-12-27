@@ -506,6 +506,9 @@ async function startRecording() {
         const dp = document.getElementById('detectionPlaceholder'); if (dp) dp.style.display = 'none';
         document.getElementById('dogLog').style.display = 'block';
 
+        // Clear placeholder rows immediately when recording starts
+        clearPlaceholders();
+
         // Enable recording
         isRecording = true;
         audioTickCount = 0;
@@ -1440,13 +1443,22 @@ function addPlaceholderEntries() {
         dogLogBody.appendChild(row);
     });
 
-    // Show example stats
-    totalRecordingsDisplay.textContent = `Total Recordings = ${examples.length}`;
-    logStartTimeDisplay.textContent = `Start Time = 17 Dec 2026, 1:11:34pm`;
-    logEndTimeDisplay.textContent = `End Time = 17 Dec 2026, 1:11:40pm`;
+    // Add stamp overlay to the dog log table wrapper
+    const dogLogTable = document.getElementById('dogLogTable');
+    dogLogTable.classList.add('placeholder-stamp-wrapper');
+
+    // Hide stats bar when showing placeholders
+    document.querySelector('.log-stats-bar').style.display = 'none';
 }
 
-// Placeholder entries are now added inside init
+function clearPlaceholders() {
+    const placeholders = dogLogBody.querySelectorAll('.placeholder-row');
+    placeholders.forEach(p => p.remove());
+    const dogLogTable = document.getElementById('dogLogTable');
+    dogLogTable.classList.remove('placeholder-stamp-wrapper');
+    // Show stats bar again
+    document.querySelector('.log-stats-bar').style.display = '';
+}
 
 function deleteRow(row) {
     row.remove();
@@ -1468,8 +1480,7 @@ function deleteRow(row) {
 
 function addToDogLog(timestamp, soundName, confidence, audioData, sampleRate, detectionDate, sourceFileName) {
     // Remove placeholder rows when first real entry is added
-    const placeholders = dogLogBody.querySelectorAll('.placeholder-row');
-    placeholders.forEach(placeholder => placeholder.remove());
+    clearPlaceholders();
 
     // Encode audio immediately as a compact WAV Uint8Array and release the Float32Array.
     // This halves per-recording memory (16-bit PCM vs 32-bit float) and lets the
@@ -2436,6 +2447,9 @@ async function processFile() {
         processFileBtn.querySelector('.button-text').textContent = 'Processing...';
         cancelProcessBtn.style.display = 'inline-block';
         fileProgress.style.display = 'block';
+
+        // Clear placeholder rows immediately when processing starts
+        clearPlaceholders();
 
         // Set session start time from file start time input (or now if not set)
         if (!logSessionStartDate) {
